@@ -1,7 +1,7 @@
 # Personal AI Workforce (local, $0)
 
 Email-controlled multi-agent system for job hunting, lead research and software builds.
-**Status: Phase 0 + Phases 1-2 core done and tested. Phases 3-8 are next (see docs/ARCHITECTURE.md).**
+**Status: Phases 0-8 built (Telegram skipped); Gmail not yet tested against a real account (see docs/ARCHITECTURE.md).**
 
 ## Quick start
 ```bash
@@ -18,6 +18,9 @@ Requires only Python 3.10+. Ollama (free) is needed from Phase 4 on.
 ## Coding agent
 `software.build` tasks write, test and fix code using free cloud models through OpenCode.
 Setup for a second laptop, usage and safety limits: [docs/CODING.md](docs/CODING.md).
+
+## Email, jobs, leads and auto-start
+See [docs/OPERATE.md](docs/OPERATE.md).
 
 ## The office game (GUI)
 ```bash

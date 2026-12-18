@@ -45,7 +45,14 @@ def main(argv=None):
         sub.add_parser(n).add_argument("approval_id", type=int)
     r = sub.add_parser("run"); r.add_argument("--once", action="store_true")
     sub.add_parser("recover")
+    for n in ("serve", "backup", "doctor"):
+        sub.add_parser(n)
     args = ap.parse_args(argv)
+    from . import ops  # imported late: ops needs the handlers
+    if args.cmd == "doctor":
+        print(ops.doctor())
+        return
+    lock = ops.single_instance() if args.cmd in ("serve", "run", "recover") else None
     conn = connect(args.db)
 
     if args.cmd == "add":
@@ -69,6 +76,11 @@ def main(argv=None):
         print("ok" if effects.decide(conn, args.approval_id, args.cmd == "approve") else "not found")
     elif args.cmd == "recover":
         print(recover(conn, ignore_lease=True))
+    elif args.cmd == "backup":
+        print(ops.backup(args.db))
+    elif args.cmd == "serve":
+        recover(conn, ignore_lease=True)
+        ops.serve(conn, args.db)
     elif args.cmd == "run":
         acts = recover(conn, ignore_lease=True)  # single-worker startup recovery
         if acts:

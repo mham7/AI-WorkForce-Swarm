@@ -86,6 +86,7 @@ def run_agent(ctx, ws, instructions):
     for model in providers.available(ctx.conn, models):
         env = providers.child_env(model)
         env["OPENCODE_CONFIG_CONTENT"] = json.dumps(PERMISSIONS)
+        env["OPENCODE_DISABLE_CLAUDE_CODE"] = "1"  # keep personal ~/.claude notes off the cloud
         ctx.log(f"coding with {model}")
         code, output = run_process(ctx, [exe, "run", "--model", model, PROMPT], ws, env,
                                    int(os.environ.get("WORKFORCE_AGENT_TIMEOUT", "1800")))
