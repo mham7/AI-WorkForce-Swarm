@@ -1,0 +1,120 @@
+"""software.build: OpenCode writes the code, we run the test/build command, it fixes failures.
+
+payload: {"prompt": "...", "workspace": "name", "test_cmd": "...", "rounds": 4}
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+from .. import providers
+from ..tasks import Deferred
+
+# The agent's shell is deny-by-default. This limits mistakes; it is NOT a sandbox, because
+# allowed interpreters can run any code.
+PERMISSIONS = {
+    "permission": {
+        "edit": "allow",
+        "webfetch": "deny",
+        "external_directory": "deny",
+        "bash": {"*": "deny", **{p: "allow" for p in (
+            "python *", "python -m *", "pip install *", "pytest*", "node *", "npm install*",
+            "npm test*", "npm run *", "dotnet new *", "dotnet build*", "dotnet test*",
+            "dotnet run*", "dotnet add *", "git init*", "git status*", "git diff*", "git log*",
+            "ls*", "dir*", "mkdir *")}},
+    }
+}
+PROMPT = "Read TASK.md in the current directory and complete the task it describes."
+TRUSTED_SOURCES = {"cli"}
+
+
+def workspace_for(payload, task_id):
+    name = payload.get("workspace") or task_id
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,60}", name):
+        raise ValueError(f"bad workspace name: {name!r}")
+    path = Path(os.environ.get("WORKFORCE_WORKSPACES", "./workspaces")).resolve() / name
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def run_process(ctx, cmd, cwd, env, timeout, shell=False):
+    """Run a command while keeping the task lease alive; pause/cancel kills the process tree."""
+    with tempfile.TemporaryFile() as out:
+        p = subprocess.Popen(cmd, cwd=cwd, env=env, shell=shell, stdin=subprocess.DEVNULL,
+                             stdout=out, stderr=subprocess.STDOUT,
+                             start_new_session=os.name != "nt")
+        end = time.time() + timeout
+        try:
+            while p.poll() is None:
+                ctx.checkpoint("running", {"pid": p.pid})
+                if time.time() > end:
+                    kill_tree(p)
+                    break
+                time.sleep(1)
+        except BaseException:
+            kill_tree(p)
+            raise
+        out.seek(0)
+        return p.returncode, out.read().decode("utf-8", "replace")
+
+
+def kill_tree(p):
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+    else:
+        import signal
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    p.wait()
+
+
+def run_agent(ctx, ws, instructions):
+    """One agent turn on the first model that is not rate limited."""
+    exe = shutil.which("opencode")
+    if not exe:
+        raise RuntimeError("opencode is not installed (npm i -g opencode-ai)")
+    models = providers.configured_models()
+    if not models:
+        raise RuntimeError("no coding model: set GEMINI_API_KEY, OPENROUTER_API_KEY or GROQ_API_KEY")
+    (ws / "TASK.md").write_text(instructions, encoding="utf-8")
+    for model in providers.available(ctx.conn, models):
+        env = providers.child_env(model)
+        env["OPENCODE_CONFIG_CONTENT"] = json.dumps(PERMISSIONS)
+        ctx.log(f"coding with {model}")
+        code, output = run_process(ctx, [exe, "run", "--model", model, PROMPT], ws, env,
+                                   int(os.environ.get("WORKFORCE_AGENT_TIMEOUT", "1800")))
+        if code == 0:
+            return model
+        ctx.log(f"{model} failed (exit {code})", "warn", output=output[-1500:])
+        limited = providers.RATE_LIMIT.search(output[-3000:])
+        providers.cool_down(ctx.conn, model, providers.COOLDOWN_S if limited else 300)
+    raise Deferred(1800, "all coding models are rate limited or failing; see `show` for details")
+
+
+def software_build(ctx):
+    p = ctx.task["payload"]
+    prompt, test_cmd = p["prompt"], p.get("test_cmd")
+    ws = workspace_for(p, ctx.task["id"])
+    if ctx.task["source"] not in TRUSTED_SOURCES:
+        ctx.effect("approve-code", "code.run_external", lambda: True, idempotent=True,
+                   payload={"prompt": prompt, "test_cmd": test_cmd})
+    instructions, output = prompt, ""
+    for n in range(1, int(p.get("rounds", 4)) + 1):
+        model = run_agent(ctx, ws, instructions)
+        if not test_cmd:
+            return {"workspace": str(ws), "model": model, "tested": False}
+        env = {k: v for k, v in os.environ.items()
+               if not k.endswith(("_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD"))}
+        code, output = run_process(ctx, test_cmd, ws, env, 900, shell=True)
+        ctx.log(f"round {n}: test command exit {code}")
+        if code == 0:
+            return {"workspace": str(ws), "model": model, "tested": True, "rounds": n}
+        instructions = (f"{prompt}\n\nThe code already exists here. `{test_cmd}` fails with exit "
+                        f"{code}. Fix the cause. Output:\n```\n{output[-4000:]}\n```")
+    raise RuntimeError(f"tests still failing after {n} rounds in {ws}: {output[-800:]}")
