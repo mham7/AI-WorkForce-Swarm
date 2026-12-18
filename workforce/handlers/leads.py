@@ -48,6 +48,7 @@ def search(ctx, query):
     last = None
     for url in SERVERS:
         ctx.checkpoint("search", {"server": url})
+        ctx.log("asking map server " + url.split("/")[2])
         try:
             data = web.get_json(url, {"data": query}, timeout=60)
             if data["elements"] or not data.get("remark"):
@@ -70,6 +71,7 @@ def leads_research(ctx):
               f"email: {x['email'] or '-'} | phone: {x['phone'] or '-'}" for x in leads] or ["No businesses found."]
     for x in leads[:int(p.get("drafts", 3))]:
         ctx.checkpoint("draft", {"name": x["name"]})
+        ctx.log(f"drafting email for {x['name']}")
         try:
             lines += ["", f"## Draft for {x['name']} ({x['email'] or 'no email listed'})", "",
                       draft(x, category, city, offer)]

@@ -29,7 +29,7 @@ PERMISSIONS = {
     }
 }
 PROMPT = "Read TASK.md in the current directory and complete the task it describes."
-TRUSTED_SOURCES = {"cli"}
+TRUSTED_SOURCES = {"cli", "gui"}  # both need access to this PC
 
 
 def workspace_for(payload, task_id):

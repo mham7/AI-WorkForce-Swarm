@@ -30,6 +30,8 @@
   button.go { background:#1f6b4c; border-color:#3ddc97; } button.no { background:#6b2a2a; border-color:#ff5d5d; }
   .scroll { border:2px dashed var(--wait); background:#2a2412; padding:6px 8px; margin:6px 0; animation:pulse 1.2s steps(2) infinite; }
   @keyframes pulse { 50% { border-color:#8a6d12; } }
+  input, select, textarea { font:inherit; color:var(--ink); background:#0a0e1c; border:2px solid var(--edge); padding:4px 6px; width:100%; margin:3px 0; }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow:auto; margin:6px 0; font-size:11px; }
   .dim { color:var(--dim); } .small { font-size:11px; }
   #off { display:none; position:absolute; inset:0; background:rgba(10,12,28,.8); align-items:center; justify-content:center; font-size:20px; color:var(--bad); letter-spacing:3px; }
 </style>
@@ -37,12 +39,13 @@
 <body>
 <header>
   <h1>&#9632; AI WORKFORCE HQ</h1>
+  <span class="pill" id="sWorker">Worker ?</span>
   <span class="pill">Quests done today <b id="sDone">0</b></span>
   <span class="pill">Working <b id="sRun">0</b></span>
   <span class="pill">Queued <b id="sQ">0</b></span>
   <span class="pill" style="border-color:#f5c542">Waiting on you <b id="sWait">0</b></span>
   <span class="pill" style="border-color:#ff5d5d">Stuck <b id="sStuck">0</b></span>
-  <span class="pill">Spend <b>$0.00</b> <span class="dim">(all local)</span></span>
+  <span class="pill">Spend <b>$0.00</b> <span class="dim">(free tiers)</span></span>
 </header>
 <main>
   <section id="stage">
@@ -51,9 +54,27 @@
     <div id="ticker"></div>
   </section>
   <aside>
+    <div class="panel"><h2 id="tTitle">TALK TO THE TEAM</h2>
+      <div id="tHelp" class="dim small"></div>
+      <div id="tChips" class="row" style="flex-wrap:wrap"></div>
+      <form id="tf"><input id="tText" autocomplete="off" maxlength="2000"><button class="go">Send</button></form>
+      <div id="tReply" class="small"></div>
+    </div>
+    <div class="panel"><details><summary>More options (test command, folder)</summary>
+      <form id="nf">
+        <select id="nType"><option value="code">Code something</option><option value="jobs">Find jobs</option><option value="leads">Find leads</option></select>
+        <div data-for="code"><textarea name="prompt" rows="3" placeholder="What to build"></textarea>
+          <input name="workspace" placeholder="Folder name (optional, no spaces)">
+          <input name="test_cmd" placeholder="Test command (optional)"></div>
+        <div data-for="jobs" hidden><input name="query" placeholder="python backend"></div>
+        <div data-for="leads" hidden><input name="category" placeholder="Business type: dentist"><input name="city" placeholder="City: Lahore"></div>
+        <button class="go">Start</button> <span id="nMsg" class="small"></span>
+      </form></details>
+    </div>
+    <div class="panel" id="detail" hidden></div>
     <div class="panel" id="hud"></div>
     <div class="panel"><h2>SCROLLS &mdash; NEED YOUR OK</h2><div id="scrolls"></div></div>
-    <div class="panel"><h2>QUEST LOG</h2><div id="quests"></div></div>
+    <div class="panel"><h2>WHAT THEY ARE DOING</h2><div id="quests"></div></div>
   </aside>
 </main>
 <script>
@@ -78,7 +99,7 @@ const GLYPH = ["0","1","{","}","<",">","/","#"];
 
 const cv = document.getElementById("c"), ctx = cv.getContext("2d");
 ctx.imageSmoothingEnabled = false;
-let S = null, selected = null, offline = false;
+let S = null, selected = null, offline = false, openTask = null;
 const A = {}, parts = [];
 
 const $ = id => document.getElementById(id);
@@ -90,7 +111,7 @@ function cut(s, n) { s = String(s||""); return s.length > n ? s.slice(0, n-1) + 
 async function poll() {
   try {
     const r = await fetch("/api/state", { cache:"no-store" });
-    S = await r.json(); offline = false; applyState(); renderPanels();
+    S = await r.json(); offline = false; applyState(); renderPanels(); await renderDetail();
   } catch (e) { offline = true; }
   $("off").style.display = offline ? "flex" : "none";
   setTimeout(poll, 1500);
@@ -100,7 +121,24 @@ async function act(action, id) {
     await fetch("/api/action", { method:"POST", headers:{ "Content-Type":"application/json", "X-Token":TOKEN },
       body: JSON.stringify({ action, id }) });
   } catch (e) { /* shown by offline overlay */ }
-  poll();
+  refresh();
+}
+async function refresh() {            // one-off redraw; poll() owns the timer
+  try { S = await (await fetch("/api/state", { cache:"no-store" })).json(); applyState(); renderPanels(); await renderDetail(); }
+  catch (e) { /* the next poll shows the offline overlay */ }
+}
+async function renderDetail() {
+  const box = $("detail");
+  if (!openTask) { box.hidden = true; return; }
+  const r = await fetch("/api/task/" + encodeURIComponent(openTask), { cache:"no-store" });
+  if (!r.ok) { box.hidden = true; return; }
+  const d = await r.json();
+  const old = box.querySelector("pre"), top = old ? old.scrollTop : 0;
+  box.hidden = false; box.replaceChildren(el("h2", "", "QUEST: " + d.status.replace("_", " ").toUpperCase()), el("div", "", d.title));
+  d.log.slice().reverse().forEach(e => box.appendChild(el("div", "small dim", ago(e.ts) + " " + cut(e.msg, 70))));
+  const body = [d.error && "Problem: " + d.error, d.result].filter(Boolean).join("\n\n");
+  if (body) { const p = el("pre", "", body); box.appendChild(p); p.scrollTop = top; }
+  const close = el("button", "", "Close"); close.onclick = () => { openTask = null; box.hidden = true; }; box.appendChild(close);
 }
 function applyState() {
   for (const info of S.agents) {
@@ -227,7 +265,7 @@ function draw(t) {
     ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(x - nw/2 - 4, ny - 6, nw + 8, 8);
     ctx.fillStyle = COL[st]; ctx.fillRect(x - nw/2 - 3, ny - 4, 3, 3);
     ctx.fillStyle = "#fff"; ctx.fillText(nm, x - nw/2 + 1, ny);
-    if (st !== "idle") bubble(x, y - 27 + (st === "waiting" ? -Math.abs(Math.sin(t*5))*2 : 0), cut(info.text, 26), COL[st]);
+    if (st !== "idle") bubble(x, y - 27 + (st === "waiting" ? -Math.abs(Math.sin(t*5))*2 : 0), cut(info.text, 34), COL[st]);
     if (selected === info.id) { ctx.strokeStyle = "#ffd866"; ctx.lineWidth = 1; ctx.strokeRect(x-9.5, y-37.5, 19, 46); }
   }
   for (const p of parts) {
@@ -251,11 +289,13 @@ function renderPanels() {
   const s = S.stats;
   $("sDone").textContent = s.done_today; $("sRun").textContent = s.running; $("sQ").textContent = s.queued;
   $("sWait").textContent = s.waiting; $("sStuck").textContent = s.stuck;
+  $("sWorker").textContent = s.worker ? "Worker ON" : "Worker OFF: restart the GUI";
+  $("sWorker").style.borderColor = s.worker ? "#3ddc97" : "#ff5d5d";
   const byId = {}; S.agents.forEach(a => byId[a.id] = a);
 
   const tk = $("ticker"); tk.replaceChildren();
   S.events.slice(0, 8).forEach(e => {
-    const d = el("div", "", ago(e.ts) + "  " + ((byId[e.agent]||{}).name || "?") + ": " + e.msg);
+    const d = el("div", "", ago(e.ts) + "  " + ((byId[e.agent]||{}).name || "?") + ": " + e.say);
     d.style.color = e.level === "error" ? "#ff8a8a" : e.level === "warn" ? "#ffd866" : "#9fb0e6"; tk.appendChild(d);
   });
 
@@ -272,14 +312,19 @@ function renderPanels() {
   });
 
   const q = $("quests"); q.replaceChildren();
-  if (!S.tasks.length) q.appendChild(el("div", "dim small", "No open quests. Add one: python -m workforce.cli add ..."));
+  if (!S.tasks.length) q.appendChild(el("div", "dim small", "No quests in the last day. Add one with NEW QUEST."));
   S.tasks.slice(0, 14).forEach(t => {
     const row = el("div", "row"); const chip = el("span", "chip"); chip.style.background = (byId[t.agent]||{}).color || "#888";
     row.append(chip, el("span", "grow", cut(t.title, 34)), el("span", "tag", t.status.replace("_", " ")));
+    const who = el("div", "dim small", ((byId[t.agent]||{}).name || "?") + ": " + t.step);
+    who.style.margin = "-3px 0 6px 16px"; q.appendChild(who);
+    row.style.cursor = "pointer"; row.title = "see what happened";
+    row.onclick = ev => { if (ev.target.tagName !== "BUTTON") { openTask = t.id; renderDetail(); } };
+    if (["done", "failed", "cancelled"].includes(t.status)) { q.insertBefore(row, who); return; }
     const b = t.status === "paused" || t.status === "needs_review" ? ["resume", "▶"] : ["pause", "❚❚"];
     const bt = el("button", "", b[1]); bt.title = b[0]; bt.onclick = () => act(b[0], t.id);
     const cx = el("button", "no", "✕"); cx.title = "cancel"; cx.onclick = () => act("cancel", t.id);
-    row.append(bt, cx); q.appendChild(row);
+    row.append(bt, cx); q.insertBefore(row, who);
   });
   renderHud(byId);
 }
@@ -298,14 +343,63 @@ function renderHud(byId) {
   r.append(c, el("span", "", a.state.toUpperCase())); h.appendChild(r);
   h.appendChild(el("div", "", a.text ? cut(a.text, 60) : "No active task."));
   h.appendChild(el("div", "dim small", "Queued: " + a.queued + "   Done today: " + a.done_today));
-  if (a.recent.length) { h.appendChild(el("div", "dim small", "Recent:")); a.recent.forEach(e => h.appendChild(el("div", "small", ago(e.ts) + " " + cut(e.msg, 44)))); }
+  if (a.recent.length) { h.appendChild(el("div", "dim small", "Recent:")); a.recent.forEach(e => h.appendChild(el("div", "small", ago(e.ts) + " " + cut(e.say, 44)))); }
 }
 cv.addEventListener("click", ev => {
   const r = cv.getBoundingClientRect(), mx = (ev.clientX - r.left) / r.width * W, my = (ev.clientY - r.top) / r.height * H;
   selected = null;
   for (const id in A) { const a = A[id]; if (mx > a.x-9 && mx < a.x+9 && my > a.y-34 && my < a.y+8) selected = id; }
-  if (S) renderPanels();
+  if (!selected) for (const id in LAYOUT) { const L = LAYOUT[id]; if (Math.abs(mx - L[0]) < 18 && my > L[1]-18 && my < L[1]+8) selected = id; }
+  setTalk(); if (S) renderPanels();
+  if (selected) $("tText").focus();
 });
+
+/* ---------- new quest form ---------- */
+$("nType").onchange = () => document.querySelectorAll("[data-for]").forEach(d => d.hidden = d.dataset.for !== $("nType").value);
+$("nf").onsubmit = async ev => {
+  ev.preventDefault();
+  const form = $("nType").value, fields = {};
+  document.querySelectorAll('[data-for="' + form + '"] [name]').forEach(i => fields[i.name] = i.value);
+  try {
+    const r = await fetch("/api/action", { method:"POST", headers:{ "Content-Type":"application/json", "X-Token":TOKEN },
+      body: JSON.stringify({ action:"new", form, fields }) });
+    if (r.ok) { openTask = (await r.json()).id; $("nf").reset(); $("nType").value = form; $("nMsg").textContent = "Added"; refresh(); }
+    else $("nMsg").textContent = r.status === 403 ? "Reload this page" : "Fill in the required fields";
+  } catch (e) { $("nMsg").textContent = "GUI server is not running"; }
+};
+
+/* ---------- talking ---------- */
+const CODE = ["Writes, tests and fixes code. Tell me what to build.", ["build a calculator with tests"], "What should I build?"];
+const JOB = ["Finds remote jobs you can apply to from Pakistan.", ["find python jobs", "find react jobs"], "Job search words"];
+const LEAD = ["Finds local businesses and drafts emails (never sends them).", ["find dentists in Lahore"], "Business type in City"];
+const CAN = {
+  team: ["Tell us what to do, or click a character.", ["find python jobs", "find dentists in Lahore", "build a todo app", "status"], "Tell the team..."],
+  developer: CODE, architect: CODE, qa: CODE, jobhunter: JOB, career: JOB, lead: LEAD, biz: LEAD, revenue: LEAD,
+  ceo: ["Give me any instruction and I pass it on.", ["status", "find python jobs"], "Tell me what you need"],
+  comms: ["Reports what everyone is doing.", ["status"], "status"],
+  outreach: ["Sends emails only after you approve. Add them from the command line (docs/OPERATE.md).", [], ""],
+  recovery: ["Restarts tasks after a crash. Nothing to tell me.", [], ""] };
+function setTalk() {
+  const who = selected && S && S.agents.find(a => a.id === selected);
+  const [help, chips, hint] = CAN[who ? who.id : "team"];
+  $("tTitle").textContent = who ? "TALK TO " + who.name.toUpperCase() : "TALK TO THE TEAM";
+  $("tHelp").textContent = help; $("tText").placeholder = hint; $("tf").hidden = !hint; $("tReply").textContent = "";
+  $("tChips").replaceChildren(...chips.map(c => { const b = el("button", "small", c);
+    b.onclick = () => { $("tText").value = c; $("tText").focus(); }; return b; }));
+}
+$("tf").onsubmit = async ev => {
+  ev.preventDefault();
+  if (!$("tText").value.trim()) return;
+  try {
+    const r = await fetch("/api/action", { method:"POST", headers:{ "Content-Type":"application/json", "X-Token":TOKEN },
+      body: JSON.stringify({ action:"say", text:$("tText").value, agent:selected }) });
+    if (!r.ok) { $("tReply").textContent = "Reload this page and try again"; return; }
+    const d = await r.json();
+    if (d.ok) { openTask = d.id; $("tText").value = ""; $("tReply").textContent = "Got it!"; refresh(); }
+    else $("tReply").textContent = d.reply;
+  } catch (e) { $("tReply").textContent = "GUI server is not running"; }
+};
+setTalk();
 
 /* ---------- loop ---------- */
 let last = performance.now();

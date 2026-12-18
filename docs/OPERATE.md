@@ -9,16 +9,22 @@
 Plus at least one coding key (see CODING.md). Check with `python -m workforce.cli doctor`.
 
 ## Gmail
-1. Create a **separate** Gmail account for the workforce.
-2. Turn on 2-Step Verification, then create an app password at
-   https://myaccount.google.com/apppasswords
-3. From your personal address, email that account with a command in the subject:
-   `jobs: python backend`, `leads: dentist in Lahore`, `build: a todo CLI`, `status`.
+Turn on 2-Step Verification and create an app password at
+https://myaccount.google.com/apppasswords . Then either:
+- **Mail yourself:** `WORKFORCE_MAIL` and `WORKFORCE_AUTHORIZED_SENDERS` are both your address.
+- **Separate account (safer):** `WORKFORCE_MAIL` is a new account, the sender is your address.
 
-Only authorized senders whose mail Gmail marks DMARC-pass are obeyed. Mailing an account
-from itself does not get that mark, which is another reason to use a separate account.
-The app password gives full access to that mailbox, and code run by the coding agent could
-read `.env`, so never use your personal account here.
+Start the subject with the keyword `team` (change with `WORKFORCE_KEYWORD`) or an agent's name:
+`team: find python jobs`, `team: find dentists in Lahore`, `dex: build a todo app`, `team: status`.
+Other mail is ignored, and the mailbox is only read.
+
+They answer by email, including results of tasks added in the office. If something is missing
+they ask; reply with just the answer. When they ask permission, reply `YES` or `NO`.
+Gmail may not notify your phone about mail you send to yourself.
+
+**Risk:** an app password opens the whole mailbox and it sits in `.env`, which code run by the
+coding agent can read. With your own account that means your personal mail. Anyone who can send
+from that account can approve actions.
 
 ## Start, stop, approve
     python -m workforce.cli serve        # mail + tasks + daily backup

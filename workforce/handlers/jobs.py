@@ -68,6 +68,7 @@ def jobs_search(ctx):
     query, found, errors = p["query"], [], []
     for source in SOURCES:
         ctx.checkpoint(source.__name__, {})
+        ctx.log(f"searching {source.__name__}")
         try:
             found += list(source(query))
         except (OSError, ValueError, KeyError, TypeError) as e:

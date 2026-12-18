@@ -61,6 +61,17 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(tasks.get_task(c, tid)["status"], "paused")
         self.assertEqual(self.call("/api/action", {"action": "bogus", "id": tid}, token=self.srv.token)[0], 400)
 
+    def test_new_task_and_detail(self):
+        body = {"action": "new", "form": "jobs", "fields": {"query": "python"}}
+        self.assertEqual(self.call("/api/action", body)[0], 403)
+        code, out = self.call("/api/action", body, token=self.srv.token)
+        self.assertEqual(code, 200)
+        tid = json.loads(out)["id"]
+        detail = json.loads(self.call(f"/api/task/{tid}")[1])
+        self.assertEqual((detail["status"], detail["title"]), ("queued", "jobs: python"))
+        for bad in ({"form": "jobs", "fields": {}}, {"form": "outreach", "fields": {}}, {"form": "jobs", "fields": []}):
+            self.assertEqual(self.call("/api/action", {"action": "new", **bad}, token=self.srv.token)[0], 400)
+
     def test_approve_from_ui(self):
         from workforce.handlers import HANDLERS
         from workforce.worker import process_one

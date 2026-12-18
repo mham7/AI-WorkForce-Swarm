@@ -2,7 +2,7 @@ import os, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
-from workforce import llm, mail, ops, tasks, web
+from workforce import llm, mail, ops, talk, tasks, web
 from workforce.db import connect
 from workforce.handlers import HANDLERS, jobs, leads
 from workforce.worker import process_one
@@ -10,45 +10,76 @@ from workforce.worker import process_one
 ME = "me@example.com"
 
 
-def raw(subject, sender=ME, auth="mx.google.com; dmarc=pass header.from=example.com", mid="<1@x>"):
+def raw(subject, sender=ME, auth="mx.google.com; dmarc=pass header.from=example.com", mid="<1@x>",
+        body="hi", extra=""):
     head = f"Authentication-Results: {auth}\r\n" if auth else ""
-    return (f"{head}From: {sender}\r\nSubject: {subject}\r\nMessage-ID: {mid}\r\n\r\nhi").encode()
+    return (f"{head}{extra}From: {sender}\r\nSubject: {subject}\r\nMessage-ID: {mid}\r\n\r\n{body}").encode()
 
 
 class MailTests(unittest.TestCase):
     def setUp(self):
         self.c, self.sent = connect(":memory:"), []
-        p = mock.patch.dict(os.environ, {"WORKFORCE_AUTHORIZED_SENDERS": ME})
+        p = mock.patch.dict(os.environ, {"WORKFORCE_AUTHORIZED_SENDERS": ME, "WORKFORCE_MAIL": ME,
+                                         "WORKFORCE_KEYWORD": "team"})
         p.start(); self.addCleanup(p.stop)
 
-    def ingest(self, message):
-        return mail.ingest(self.c, message, [ME], lambda *a: self.sent.append(a))
+    def reply(self, *a):
+        self.sent.append(a)
 
-    def test_command_creates_one_task(self):
-        a = self.ingest(raw("jobs: python"))
-        self.assertEqual(a, self.ingest(raw("Re: jobs: python")))
-        self.assertEqual(tasks.get_task(self.c, a)["source"], "email")
+    def ingest(self, message, **kw):
+        return mail.ingest(self.c, message, [ME], self.reply, **kw)
+
+    def test_keyword_or_name_is_required(self):
+        self.assertIsNone(self.ingest(raw("jobs: python", mid="<a>")))
+        self.assertIsNone(self.ingest(raw("teamwork lunch", mid="<b>")))
+        a = self.ingest(raw("team: find python jobs", mid="<c>"))
+        b = self.ingest(raw("Scout, react", mid="<d>"))
+        self.assertEqual([tasks.get_task(self.c, x)["kind"] for x in (a, b)], ["jobs.search"] * 2)
+        self.assertIsNone(self.ingest(raw("team: find python jobs", mid="<c>")))
+        self.assertEqual(self.sent, [])
+
+    def test_writing_to_yourself(self):
+        self.assertIsNone(self.ingest(raw("team status", auth=None, mid="<e>")))
+        self.assertTrue(self.ingest(raw("team status", auth=None, mid="<f>"), sent_by_me=True))
+        ours = raw("team status", auth=None, mid="<g>", extra="X-Workforce: 1\r\n")
+        self.assertIsNone(self.ingest(ours, sent_by_me=True))
 
     def test_strangers_and_spoofs_are_ignored_silently(self):
-        for m in (raw("status", sender="evil@example.com"), raw("status", auth=None),
-                  raw("status", auth="mx.google.com; dmarc=fail header.from=example.com"),
-                  raw("status", auth="evil.host; dmarc=pass header.from=example.com"),
-                  raw("status", auth="mx.google.com; dmarc=pass header.from=example.com.evil.io")):
+        bad = (raw("team status", sender="evil@example.com"),
+               raw("team status", auth="mx.google.com; dmarc=fail header.from=example.com"),
+               raw("team status", auth="evil.host; dmarc=pass header.from=example.com"),
+               raw("team status", auth="mx.google.com; dmarc=pass header.from=example.com.evil.io"))
+        for m in bad:
             self.assertIsNone(self.ingest(m))
         self.assertEqual(self.sent, [])
 
-    def test_email_cannot_supply_a_test_command_or_approve(self):
-        kind, payload = mail.parse_command("build: a tool; echo hi")
-        self.assertEqual((kind, payload), ("software.build", {"prompt": "a tool; echo hi"}))
-        self.assertIsNone(mail.parse_command("approve: 1"))
+    def test_asks_then_uses_the_answer(self):
+        self.assertIsNone(self.ingest(raw("team: find jobs", mid="<h>")))
+        subject = self.sent[0][1]
+        tid = self.ingest(raw("Re: " + subject, mid="<i>", body="python\r\n> quoted"))
+        self.assertEqual(tasks.get_task(self.c, tid)["payload"], {"query": "python"})
 
-    def test_report_sent_once(self):
-        self.ingest(raw("status"))
+    def test_approve_by_reply(self):
+        tid = self.ingest(raw("dex: build a tool", mid="<j>"))
+        process_one(self.c, HANDLERS, "w")
+        mail.send_reports(self.c, self.reply)
+        subject = self.sent[-1][1]
+        self.assertIn(tid, subject)
+        self.ingest(raw("Re: " + subject, mid="<k>", body="maybe"))
+        self.assertEqual(tasks.get_task(self.c, tid)["status"], "awaiting_approval")
+        self.ingest(raw("Re: " + subject, mid="<l>", body="Yes"))
+        self.assertEqual(tasks.get_task(self.c, tid)["status"], "queued")
+
+    def test_email_cannot_supply_a_test_command(self):
+        self.assertEqual(talk.understand("build: a tool; echo hi"),
+                         ("software.build", {"prompt": "a tool; echo hi"}))
+
+    def test_report_sent_once_also_for_office_tasks(self):
+        tasks.create_task(self.c, "report.status", "s", source="gui")
         process_one(self.c, HANDLERS, "w")
         for _ in range(2):
-            mail.send_reports(self.c, lambda *a: self.sent.append(a))
-        self.assertEqual(len(self.sent), 1)
-        self.assertEqual(self.sent[0][0], ME)
+            mail.send_reports(self.c, self.reply)
+        self.assertEqual([x[0] for x in self.sent], [ME])
 
 
 class OutreachTests(unittest.TestCase):

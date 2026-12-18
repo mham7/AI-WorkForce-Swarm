@@ -24,6 +24,7 @@ def single_instance(port=LOCK_PORT):
     except OSError:
         s.close()
         raise SystemExit("another workforce worker is already running")
+    s.listen()
     return s  # keep a reference: closing it releases the lock
 
 

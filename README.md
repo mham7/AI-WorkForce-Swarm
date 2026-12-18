@@ -29,7 +29,8 @@ python -m workforce.gui            # live view of your real task database
 ```
 Opens http://127.0.0.1:8765. Each of the 12 agents is a pixel character: typing at the desk when working,
 waving when it needs your approval, sweating when stuck, wandering to the lounge when idle. Click a character
-for details; approve/reject "scrolls" and pause/resume/cancel quests from the side panels.
+for details; add quests, click one to see its log and result, approve/reject "scrolls" and pause/resume/cancel.
+Queued quests only run while `python -m workforce.cli serve` is running.
 Localhost-only, action token per run, no internet or installs needed.
 
 ## Commands
