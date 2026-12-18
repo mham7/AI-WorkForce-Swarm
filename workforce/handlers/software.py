@@ -11,7 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .. import providers
+from .. import brain, providers
 from ..tasks import Deferred
 
 # The agent's shell is deny-by-default. This limits mistakes; it is NOT a sandbox, because
@@ -105,6 +105,8 @@ def software_build(ctx):
     if ctx.task["source"] not in TRUSTED_SOURCES:
         ctx.effect("approve-code", "code.run_external", lambda: True, idempotent=True,
                    payload={"prompt": prompt, "test_cmd": test_cmd})
+    if rules := brain.instructions("developer"):  # goes to the cloud with the task
+        prompt = f"{prompt}\n\nStanding instructions:\n{rules}"
     instructions, output = prompt, ""
     for n in range(1, int(p.get("rounds", 4)) + 1):
         model = run_agent(ctx, ws, instructions)

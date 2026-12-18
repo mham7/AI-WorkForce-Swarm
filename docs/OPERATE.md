@@ -26,6 +26,13 @@ Gmail may not notify your phone about mail you send to yourself.
 coding agent can read. With your own account that means your personal mail. Anyone who can send
 from that account can approve actions.
 
+## Your profile and custom prompts
+`profile.md` (skills, jobs, clients, offer) and `prompts/` stay on this PC and are not in git, so
+copy them to another laptop yourself. The bots read them with the local model. Click a character to
+give standing instructions, or say `scout remember: only senior roles`.
+Anything that is not a fixed command goes to the local model, which answers or starts a task.
+Developer instructions are sent to the cloud with coding tasks.
+
 ## Start, stop, approve
     python -m workforce.cli serve        # mail + tasks + daily backup
     .\autostart.ps1                      # start at login (-Off to undo)

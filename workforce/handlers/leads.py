@@ -6,7 +6,7 @@ Drafts use the LOCAL model and are never sent from here.
 import os
 import re
 
-from .. import llm, security, web
+from .. import brain, llm, security, web
 
 SERVERS = ("https://overpass-api.de/api/interpreter",
            "https://overpass.private.coffee/api/interpreter",
@@ -37,7 +37,7 @@ def score(tags):
 def draft(lead, category, city, offer):
     facts = f"name: {lead['name']}\ncategory: {category}\ncity: {city}\nhas website: {bool(lead['website'])}"
     return llm.chat([
-        {"role": "system", "content": "Write a short, honest cold email under 90 words. Do not invent "
+        {"role": "system", "content": brain.instructions("outreach") + "\nWrite a short, honest cold email under 90 words. Do not invent "
          "facts, numbers or past clients. Say they can reply 'no' to hear nothing more."},
         {"role": "user", "content": f"I offer: {offer}\n" + security.wrap_untrusted(facts, "openstreetmap")},
     ], model=llm.model_for("main"))
@@ -65,7 +65,7 @@ def leads_research(ctx):
     elements = search(ctx, query_for(category, city))
     leads = sorted((score(e.get("tags", {})) for e in elements), key=lambda x: -x["score"])
     leads = leads[:int(p.get("limit", 20))]
-    offer = p.get("offer") or os.environ.get("WORKFORCE_OFFER", "websites and small business software")
+    offer = p.get("offer") or brain.section("What I offer") or os.environ.get("WORKFORCE_OFFER", "websites and small business software")
     lines = [f"# Leads: {category} in {city}", "", "Data: OpenStreetMap contributors. Verify before contacting.", ""]
     lines += [f"- {x['score']}/100 {x['name']} | site: {x['website'] or 'none listed'} | "
               f"email: {x['email'] or '-'} | phone: {x['phone'] or '-'}" for x in leads] or ["No businesses found."]

@@ -2,6 +2,7 @@
 import os
 import re
 
+from . import brain
 from .agents import AGENTS
 
 HELP = ("I didn't get that. Try: 'find python jobs', 'find dentists in Lahore', "
@@ -59,20 +60,29 @@ def understand(text, agent=None):
     s = " ".join((text or "").split())
     if not s:
         return None
+    if m := re.fullmatch(r"(?:remember|instructions?)\s*:\s*(.+)", s, re.I):
+        return "agent.remember", {"agent": agent or "ceo", "text": m[1]}
     command = parse_command(s)
     if command:
         return command
     low = s.lower()
     if low in ("status", "what are you doing", "what are you doing?", "report"):
         return "report.status", {}
-    if m := re.fullmatch(r"(?:please )?(?:find|search|get|look for) (.+?) jobs?", s, re.I):
+    if brain.skills() and re.fullmatch(r"(?:please )?(?:(?:find|search|get)(?: me)? )?jobs?", s, re.I):
+        return "jobs.search", {}  # search from the profile
+    if m := re.fullmatch(r"(?:please )?(?:find|search|get|look for) (\S+(?: \S+)?) jobs?", s, re.I):
         return "jobs.search", {"query": m[1]}
     if m := re.fullmatch(r"(?:please )?(?:find|search|get) (?:leads? (?:for )?)?(.+?) in (.+)", s, re.I):
         return "leads.research", {"category": m[1], "city": m[2]}
     if re.match(r"(?:please )?(build|create|write|make|code|fix)\b", low) or agent in CODERS:
         return "software.build", {"prompt": s}
-    if agent in JOBS:
+    if agent in JOBS and len(s.split()) <= 3:
         return "jobs.search", {"query": s}
     if agent in LEADS and (m := re.fullmatch(r"(.+?) in (.+)", s, re.I)):
         return "leads.research", {"category": m[1], "city": m[2]}
-    return None
+    return None  # anything else is for the model
+
+
+def request(text, agent=None):
+    """Like understand(), but free text becomes a prompt for the bot's model."""
+    return understand(text, agent) or ("agent.prompt", {"text": text.strip(), "agent": agent or "ceo"})

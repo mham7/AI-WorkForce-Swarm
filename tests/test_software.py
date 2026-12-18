@@ -6,6 +6,10 @@ from workforce.db import connect
 from workforce.handlers import HANDLERS, software
 from workforce.worker import process_one
 
+# never read the owner's real profile or prompts
+os.environ["WORKFORCE_PROFILE"] = os.path.join(tempfile.mkdtemp(), "profile.md")
+os.environ["WORKFORCE_PROMPTS"] = tempfile.mkdtemp()
+
 KEYS = {"GEMINI_API_KEY": "g", "GROQ_API_KEY": "q", "OPENROUTER_API_KEY": ""}
 
 

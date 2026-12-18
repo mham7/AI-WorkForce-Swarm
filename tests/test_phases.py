@@ -7,6 +7,10 @@ from workforce.db import connect
 from workforce.handlers import HANDLERS, jobs, leads
 from workforce.worker import process_one
 
+# never read the owner's real profile or prompts
+os.environ["WORKFORCE_PROFILE"] = os.path.join(tempfile.mkdtemp(), "profile.md")
+os.environ["WORKFORCE_PROMPTS"] = tempfile.mkdtemp()
+
 ME = "me@example.com"
 
 
@@ -101,6 +105,7 @@ class SearchTests(unittest.TestCase):
         got = jobs.rank([j("Python dev", "USA"), j("Python lead", ""), j("Python eng", "Anywhere"),
                          j("Chef", "Anywhere")], "python")
         self.assertEqual([x["title"] for x in got], ["Python eng", "Python lead"])
+        self.assertEqual(jobs.rank([j("Python LATAM", "")], "python"), [])
 
     def test_leads_score_and_local_draft(self):
         data = {"elements": [{"tags": {"name": "A", "website": "w"}},

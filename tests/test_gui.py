@@ -1,3 +1,4 @@
+import os
 import json, tempfile, threading, unittest, urllib.request, urllib.error
 from pathlib import Path
 
@@ -6,6 +7,10 @@ from workforce.agents import agent_for
 from workforce.db import connect
 from workforce.gui.server import make_server
 from workforce.gui.state import build_state
+
+# never read the owner's real profile or prompts
+os.environ["WORKFORCE_PROFILE"] = os.path.join(tempfile.mkdtemp(), "profile.md")
+os.environ["WORKFORCE_PROMPTS"] = tempfile.mkdtemp()
 
 
 class StateTests(unittest.TestCase):

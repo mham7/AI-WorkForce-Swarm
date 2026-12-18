@@ -6,7 +6,7 @@ import os
 import re
 import time
 
-from .. import mail, tasks
+from .. import brain, mail, tasks
 
 
 def outreach_send(ctx):
@@ -30,6 +30,12 @@ def outreach_send(ctx):
     ctx.effect("send", "email.send_external", send,
                payload={"to": to, "subject": p["subject"], "body": p["body"]})
     return {"summary": f"Sent to {to}"}
+
+
+def remember(ctx):
+    p = ctx.task["payload"]
+    brain.set_instructions(p["agent"], p["text"])
+    return {"summary": "Saved. I will follow that from now on."}
 
 
 def report_status(ctx):

@@ -98,13 +98,16 @@ def ingest(conn, raw, allowed, reply, sent_by_me=False):
 
 
 def start(conn, sender, text, agent, mid, reply):
-    cmd = talk.understand(text, agent)
-    if not cmd:
-        question, template = talk.question_for(text)
+    if not talk.understand(text, agent) and talk.question_for(text)[1] != "{}":
+        question, template = talk.question_for(text)  # a known request with one thing missing
         qid = conn.execute("INSERT INTO questions(sender,template) VALUES(?,?)", (sender, template)).lastrowid
         reply(sender, f"Workforce needs to know [Q{qid}]", question + "\n\nReply with just the answer.")
         return None
-    tid = tasks.create_task(conn, cmd[0], text[:120], cmd[1], source="email", dedupe_key=mid)
+    if not text:
+        reply(sender, "Workforce: what should I do?", help_text())
+        return None
+    kind, payload = talk.request(text, agent)
+    tid = tasks.create_task(conn, kind, text[:120], payload, source="email", dedupe_key=mid)
     conn.execute("INSERT OR IGNORE INTO mail_tasks VALUES(?,?)", (tid, sender))
     return tid
 
@@ -119,8 +122,16 @@ def answer(conn, sender, tag, line, mid, reply):
         conn.execute("UPDATE questions SET open=0 WHERE id=?", (q["id"],))
         return start(conn, sender, q["template"].replace("{}", line), None, mid, reply)
     pending = conn.execute("SELECT id FROM approvals WHERE task_id=? AND status='pending'", (tag,)).fetchall()
-    if not pending:
-        return None
+    if not pending:  # a reply to a result: carry on the conversation
+        t = tasks.get_task(conn, tag)
+        if not t or not line:
+            return None
+        before = str((t["result"] or {}).get("summary", ""))[:1200]
+        text = f"Earlier I asked: {t['title']}\nYou answered: {before}\nNow I say: {line}"
+        new = tasks.create_task(conn, "agent.prompt", line[:120], {"text": text, "agent": "ceo"},
+                                source="email", dedupe_key=mid)
+        conn.execute("INSERT OR IGNORE INTO mail_tasks VALUES(?,?)", (new, sender))
+        return new
     word = line.lower().strip(" .!")
     if word not in ("yes", "approve", "ok", "no", "reject"):
         reply(sender, f"Workforce needs a yes or no [{tag}]", "Reply YES to approve or NO to reject.")

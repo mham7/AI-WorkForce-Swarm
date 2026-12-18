@@ -1,7 +1,8 @@
 from .demo import demo_approval, demo_effect
 from .jobs import jobs_search
 from .leads import leads_research
-from .outreach import outreach_send, report_status
+from .outreach import outreach_send, remember, report_status
+from .prompt import agent_prompt
 from .software import software_build
 
 HANDLERS = {
@@ -12,4 +13,6 @@ HANDLERS = {
     "leads.research": leads_research,
     "outreach.send": outreach_send,
     "report.status": report_status,
+    "agent.prompt": agent_prompt,
+    "agent.remember": remember,
 }

@@ -59,6 +59,9 @@
       <div id="tChips" class="row" style="flex-wrap:wrap"></div>
       <form id="tf"><input id="tText" autocomplete="off" maxlength="2000"><button class="go">Send</button></form>
       <div id="tReply" class="small"></div>
+      <div id="iBox" hidden><div class="small dim">Standing instructions (followed every time)</div>
+        <textarea id="iText" rows="4" maxlength="2000" placeholder="e.g. Only senior roles. Write drafts in a friendly tone."></textarea>
+        <button id="iSave">Save</button> <span id="iMsg" class="small"></span></div>
     </div>
     <div class="panel"><details><summary>More options (test command, folder)</summary>
       <form id="nf">
@@ -384,6 +387,8 @@ function setTalk() {
   const [help, chips, hint] = CAN[who ? who.id : "team"];
   $("tTitle").textContent = who ? "TALK TO " + who.name.toUpperCase() : "TALK TO THE TEAM";
   $("tHelp").textContent = help; $("tText").placeholder = hint; $("tf").hidden = !hint; $("tReply").textContent = "";
+  $("iBox").hidden = !who; $("iMsg").textContent = ""; $("iText").value = "";
+  if (who) fetch("/api/agent/" + who.id).then(r => r.json()).then(d => { if (selected === who.id) $("iText").value = d.instructions; });
   $("tChips").replaceChildren(...chips.map(c => { const b = el("button", "small", c);
     b.onclick = () => { $("tText").value = c; $("tText").focus(); }; return b; }));
 }
@@ -398,6 +403,11 @@ $("tf").onsubmit = async ev => {
     if (d.ok) { openTask = d.id; $("tText").value = ""; $("tReply").textContent = "Got it!"; refresh(); }
     else $("tReply").textContent = d.reply;
   } catch (e) { $("tReply").textContent = "GUI server is not running"; }
+};
+$("iSave").onclick = async () => {
+  const r = await fetch("/api/action", { method:"POST", headers:{ "Content-Type":"application/json", "X-Token":TOKEN },
+    body: JSON.stringify({ action:"instructions", agent:selected, text:$("iText").value }) });
+  $("iMsg").textContent = r.ok ? "Saved" : "Could not save, reload the page";
 };
 setTalk();
 

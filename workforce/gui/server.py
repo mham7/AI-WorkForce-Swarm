@@ -9,7 +9,8 @@ from pathlib import Path
 from .. import effects, tasks
 from ..db import connect
 from .state import build_state, task_detail
-from ..talk import HELP, addressed, understand
+from .. import brain
+from ..talk import addressed, request
 
 HTML = (Path(__file__).parent / "index.html").read_text(encoding="utf-8")
 ACTIONS = {"pause": tasks.pause, "resume": tasks.resume, "cancel": tasks.cancel}
@@ -63,6 +64,11 @@ def make_server(db_path, port=8765):
                 return self._send(200, HTML.replace("__TOKEN__", token), "text/html")
             if self.path.startswith("/api/state"):
                 return self._send(200, json.dumps(build_state(conn())))
+            if self.path.startswith("/api/agent/"):
+                ident = self.path.rsplit("/", 1)[-1]
+                if ident not in brain.BY_ID:
+                    return self._send(404, '{"error":"not found"}')
+                return self._send(200, json.dumps({"instructions": brain.instructions(ident)}))
             if self.path.startswith("/api/task/"):
                 d = task_detail(conn(), self.path.rsplit("/", 1)[-1])
                 return self._send(200 if d else 404, json.dumps(d or {"error": "not found"}))
@@ -84,12 +90,15 @@ def make_server(db_path, port=8765):
                     return self._send(200, json.dumps({"ok": True, "id": tid}))
                 if act == "say":
                     name, text = addressed(str(req["text"])) or (None, str(req["text"]))
-                    understood = understand(text, name or req.get("agent"))
-                    if not understood:
-                        return self._send(200, json.dumps({"ok": False, "reply": HELP}))
+                    if not text.strip():
+                        raise ValueError
+                    understood = request(text, name or req.get("agent"))
                     title = " ".join(str(req["text"]).split())[:120]
                     tid = tasks.create_task(conn(), understood[0], title, understood[1], source="gui")
                     return self._send(200, json.dumps({"ok": True, "id": tid}))
+                if act == "instructions":
+                    brain.set_instructions(req["agent"], str(req["text"]))
+                    return self._send(200, json.dumps({"ok": True}))
                 ident = req["id"]
                 if act in ACTIONS:
                     ok = ACTIONS[act](conn(), str(ident))

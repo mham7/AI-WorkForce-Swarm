@@ -1,6 +1,12 @@
+import os
+import tempfile
 import unittest
 
-from workforce.talk import understand
+from workforce.talk import request, understand
+
+# never read the owner's real profile or prompts
+os.environ["WORKFORCE_PROFILE"] = os.path.join(tempfile.mkdtemp(), "profile.md")
+os.environ["WORKFORCE_PROMPTS"] = tempfile.mkdtemp()
 
 
 class TalkTests(unittest.TestCase):
@@ -18,4 +24,5 @@ class TalkTests(unittest.TestCase):
     def test_unclear_is_not_guessed(self):
         self.assertIsNone(understand("hello there"))
         self.assertIsNone(understand("send email to bob", "outreach"))
+        self.assertEqual(request("hello there")[0], "agent.prompt")
         self.assertIsNone(understand(""))
