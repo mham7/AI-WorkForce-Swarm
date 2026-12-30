@@ -10,6 +10,10 @@ No Telegram or email is needed.
 The page shows what each worker is doing now, what is queued and when it starts, every place it looked (with links and
 counts), which AI answered each step, and what was found. The step log is kept 7 days; its table is created by itself.
 
+**Research and build** reads Hacker News launches, the newest Y Combinator batch and TrustMRR, picks one product and
+starts building it (needs the builder set up). Publishing it still needs your approval. The **Usage** section shows what
+is left of each daily limit, which model did the most work and every AI call.
+
 Jobs and projects up to 14 days old come from remote job boards, Freelancer.com and Hacker News. For whole-web search,
 get a free key at tavily.com (1,000 searches a month, no card) and add it to the Worker as the secret `TAVILY_API_KEY`.
 

@@ -36,6 +36,12 @@ Write a brief under 250 words with: Problem, Who pays, Existing options (only on
 Gap, Smallest version (3 features max), Verdict (build / change / skip, with the reason).
 Do not invent market sizes or competitors.`,
 
+  scout: (env) => `${who(env)}
+Pick ONE small product for them to build and sell, based only on the launches and revenue in the data. ${DATA}
+It must be buildable by one person as a static site plus an optional small Cloudflare Worker, with no paid services.
+Do not copy a named product; serve a narrower audience or a missing piece. Do not invent market sizes or revenue.
+Reply with JSON only: {"idea":"one sentence","brief":"under 200 words: problem, who pays, the signals in the data, smallest version (3 features max)"}`,
+
   build: (idea, brief) => `Build the smallest working version of this product.
 Idea: ${idea}
 Brief:

@@ -1,6 +1,8 @@
 // The control page. Log in with DASHBOARD_PASSWORD (or a one-time link, if email or Telegram is set up).
 import { healthData } from "./health.js";
 import { statusView } from "./view.js";
+import { usageView } from "./usage.js";
+import { CATEGORIES, category } from "./filters.js";
 import { esc, linked, anchor } from "./html.js";
 
 const headers = {
@@ -33,7 +35,7 @@ import { CSS } from "./style.js";
 
 const page = (body, status = 200, refresh = false) => new Response(
   `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${refresh ? '<meta http-equiv="refresh" content="20">' : ""}<title>Hammad's AI Workforce</title><style>${CSS}</style>${body}`,
+${refresh ? '<meta http-equiv="refresh" content="30">' : ""}<title>Hammad's AI Workforce</title><style>${CSS}</style>${body}`,
   { status, headers });
 
 const loginPage = (note = "", status = 401) => page(`<main class="gate"><h1>Hammad's AI Workforce</h1><div class="card">
@@ -49,12 +51,20 @@ const DAY = 86400000;
 const PROJECT = "%(client project)%";
 const date = (ts) => (ts ? new Date(ts).toISOString().slice(0, 10) : "");
 
-/** Jobs and client projects, newest and best first. */
-const listing = (rows, empty) => (rows.length ? `<ul class="list">${rows.map((r) =>
-  `<li><span class="score${r.score === null ? " new" : r.score >= 60 ? " good" : ""}">${r.score ?? "New"}</span><div><b>${anchor(r.url, r.title)}</b>` +
-  `<span>${esc([r.company.replace(" (client project)", ""), r.location, r.salary, date(r.posted)].filter(Boolean).join(" | "))}</span>` +
-  `${r.why ? `<span>${esc(r.why)}</span>` : ""}${r.message && r.score >= 60 ? `<details><summary>Draft message</summary><p>${linked(r.message)}</p></details>` : ""}</div></li>`).join("")}</ul>`
-  : `<p class="empty">${empty}</p>`);
+/** Jobs and client projects, best first, with category filters that need no script. */
+const listing = (id, rows, empty) => {
+  if (!rows.length) return `<p class="empty">${empty}</p>`;
+  const tagged = rows.map((r) => ({ ...r, k: category(r.title) }));
+  const kinds = [["all", "All"], ...CATEGORIES, ["other", "Other"]];
+  const chips = kinds.map(([k, label]) => {
+    const n = k === "all" ? tagged.length : tagged.filter((r) => r.k === k).length;
+    return n ? `<input type="radio" class="f f-${k}" name="${id}" id="${id}-${k}"${k === "all" ? " checked" : ""}><label for="${id}-${k}">${label} <b>${n}</b></label>` : "";
+  }).join("");
+  return `<div class="filtered">${chips}<ul class="list">${tagged.map((r) =>
+    `<li class="k-${r.k}"><span class="score${r.score === null ? " new" : r.score >= 60 ? " good" : ""}">${r.score ?? "New"}</span><div><b>${anchor(r.url, r.title)}</b>` +
+    `<span>${esc([r.company.replace(" (client project)", ""), r.location, r.salary || "pay not stated", date(r.posted)].filter(Boolean).join(" | "))}</span>` +
+    `${r.why ? `<span>${esc(r.why)}</span>` : ""}${r.message && r.score >= 60 ? `<details><summary>Draft message</summary><p>${linked(r.message)}</p></details>` : ""}</div></li>`).join("")}</ul></div>`;
+};
 
 async function startSession(env) {
   const session = await issue(env, "session", WEEK);
@@ -115,24 +125,30 @@ export async function dashboard(request, env, run) {
   const n = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM jobs WHERE posted>? AND company NOT LIKE ?) AS jobs, " +
     "(SELECT COUNT(*) FROM jobs WHERE posted>? AND company LIKE ?) AS projects, (SELECT COUNT(*) FROM leads) AS leads, " +
     "(SELECT COUNT(*) FROM leads WHERE contacted IS NOT NULL) AS contacted").bind(Date.now() - 14 * DAY, PROJECT, Date.now() - 14 * DAY, PROJECT).first();
-  const stat = (href, value, label) => `<a class="stat" href="#${href}"><b>${value}</b><span>${label}</span></a>`;
-  const state = h.paused ? "Paused" : busy ? "Working now" : "Ready";
+  const counts = await env.DB.prepare("SELECT COUNT(score) AS scored, COALESCE(SUM(score>=60),0) AS strong FROM jobs WHERE posted>?")
+    .bind(Date.now() - 14 * DAY).first();
+  const stage = (href, value, label) => `<a href="#${href}"><b>${value}</b><span>${label}</span></a>`;
+  const state = h.paused ? "Paused" : busy ? "Agents working" : "Agents standing by";
+  const form = (cmd, label) => `<form method="post" action="/">${hidden}${button(cmd, label)}</form>`;
+  const nav = [["top", "Command"], ["agents", "Agents"], ["jobs", "Jobs"], ["projects", "Projects"], ["clients", "Clients"], ["usage", "Usage"], ["activity", "Activity"], ["system", "System"]];
 
-  return page(`<header><div class="brand">Hammad's AI Workforce<span class="state ${h.paused ? "off" : busy ? "busy" : "on"}">${state}</span></div>
-<nav><a href="#top">Overview</a><a href="#team">Team</a><a href="#jobs">Jobs</a><a href="#projects">Projects</a><a href="#clients">Clients</a><a href="#activity">Activity</a></nav></header>
+  return page(`<aside><div class="brand">Hammad's AI Workforce</div><p class="state ${h.paused ? "off" : busy ? "busy" : "on"}">${state}</p>
+<nav>${nav.map(([id, label]) => `<a href="#${id}">${label}</a>`).join("")}</nav></aside>
 <main id="top">
-<div class="stats">${stat("jobs", n.jobs, "jobs, last 14 days")}${stat("projects", n.projects, "client projects")}${stat("clients", n.leads, "leads found")}${stat("clients", n.contacted, "contacted")}</div>
-<div class="card command"><form method="post" action="/">${hidden}
-<textarea name="text" rows="2" placeholder="Tell your team what to do, e.g. leads dentists in Dubai, jobs ai, or build an invoice reminder app"></textarea>
-<button class="go">Send</button></form>
-<form method="post" action="/" class="actions">${hidden}${button("run all", "Run everything", "go")}${button("jobs", "Find jobs and projects")}${button("leads", "Find clients")}${button("leads hot", "Hot leads")}${button("leads security", "Security clients")}${button("leads crm", "CRM clients")}${button("drafts", "Show drafts")}${button("check", "Check keys")}${button("health", "Health")}${button(h.paused ? "resume" : "pause", h.paused ? "Resume" : "Pause")}<a href="/">Refresh</a></form></div>
+<section class="command"><form method="post" action="/">${hidden}<label for="order">Give your agents an order</label>
+<textarea id="order" name="text" rows="2" placeholder="leads dentists in Dubai, jobs ai, or build an invoice reminder app"></textarea>
+<button class="go">Send order</button></form>
+<form method="post" action="/">${hidden}${button("run all", "Run everything", "go")}${button("jobs", "Find jobs and projects")}${button("scout", "Research and build")}${button("leads hot", "Hot leads")}${button("leads security", "Security clients")}${button("leads crm", "CRM clients")}${button("drafts", "Show drafts")}${button("check", "Check keys")}${button("health", "Health")}${button(h.paused ? "resume" : "pause", h.paused ? "Resume" : "Pause")}<a href="/">Refresh</a></form></section>
 ${answer ? `<div class="card say"><span class="dim">You asked: ${esc(said)}</span><br>${linked(answer)}</div>` : ""}
-<section id="team">${view.workers}${view.queue}</section>
-<section id="jobs"><h2>Jobs</h2><div class="card">${listing(jobs, "No jobs yet. Press Find jobs and projects; they appear within a few minutes.")}</div></section>
-<section id="projects"><h2>Client projects to pitch</h2><div class="card">${listing(projects, "No projects yet. Press Find jobs and projects.")}</div></section>
+<div class="pipeline">${stage("activity", view.scanned, "scanned today")}${stage("jobs", n.jobs, "jobs listed")}${stage("jobs", counts.scored, "scored by AI")}${stage("jobs", counts.strong, "strong matches")}${stage("projects", n.projects, "client projects")}${stage("clients", n.leads, "leads")}${stage("clients", n.contacted, "contacted")}</div>
+<section id="agents">${view.workers(form)}</section>
+<div class="split">${view.feed}<div>${view.queue}</div></div>
+<section id="jobs"><h2>Jobs</h2><div class="card">${listing("jf", jobs, "No jobs yet. Press Find jobs and projects; they appear within a few minutes.")}</div></section>
+<section id="projects"><h2>Client projects to pitch</h2><div class="card">${listing("pf", projects, "No projects yet. Press Find jobs and projects.")}</div></section>
 <section id="clients">${table("Clients", await q("SELECT id,grade,score,name,city,contact,service,contacted IS NOT NULL AS contacted FROM leads WHERE grade<>'SKIP' ORDER BY id DESC LIMIT 50"))}</section>
+${await usageView(env)}
 <section id="activity"><h2>Activity, step by step</h2>${view.activity((t) => t.status === "awaiting_approval"
     ? `<form method="post" action="/">${hidden}${button(`yes ${t.id}`, "Approve", "go")}${button(`no ${t.id}`, "Reject")}</form>` : "")}</section>
-${view.places}
-${table("AI providers, last 24 hours", h.providers)}${table("Recent errors", h.errors)}</main>`, 200, busy && !said);
+<section id="system">${view.places}
+${table("AI providers, last 24 hours", h.providers)}${table("Recent errors", h.errors)}</section></main>`, 200, busy && !said);
 }

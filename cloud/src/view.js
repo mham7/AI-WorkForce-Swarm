@@ -4,15 +4,24 @@ import { withEvents } from "./log.js";
 import { today } from "./llm.js";
 import { esc, linked, anchor } from "./html.js";
 
+// one agent per kind of work. `icon` is a 24x24 line drawing.
 const WORKERS = [
-  { name: "💼 Job hunter", kinds: ["jobs"], looks: (env) => sourceNames(env).join(", ") },
-  { name: "🎯 Client finder", kinds: ["leads"], looks: (env) => "OpenStreetMap (Nominatim, Overpass), each business's website, Google News, " +
-    `${env.PAGESPEED_KEY ? "Google PageSpeed, " : ""}Hacker News and Jobicy for hot leads` },
-  { name: "🔎 Researcher", kinds: ["research"], looks: () => "Hacker News and GitHub search" },
-  { name: "🛠 Builder", kinds: ["build", "deploy"], looks: () => "GitHub Actions" },
-  { name: "💬 Assistant", kinds: ["route"], looks: () => "your messages" },
+  { id: "hunter", name: "Job hunter", role: "Finds jobs and gigs", kinds: ["jobs"], cmd: "jobs", run: "Hunt now",
+    icon: "M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14M15 15l6 6M10 7v6M7 10h6", looks: (env) => sourceNames(env).join(", ") },
+  { id: "closer", name: "Client finder", role: "Finds who needs your help", kinds: ["leads"], cmd: "leads", run: "Find clients",
+    icon: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 12h.01",
+    looks: (env) => "OpenStreetMap (Nominatim, Overpass), each business's website, Google News, " +
+      `${env.PAGESPEED_KEY ? "Google PageSpeed, " : ""}Hacker News and Jobicy for hot leads` },
+  { id: "analyst", name: "Researcher", role: "Finds what sells, then has it built", kinds: ["research", "scout"], cmd: "scout", run: "Research and build",
+    icon: "M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7 15h10", looks: () => "Hacker News, Y Combinator, TrustMRR and GitHub" },
+  { id: "builder", name: "Builder", role: "Writes, tests and publishes apps", kinds: ["build", "deploy"],
+    icon: "M8 8l-4 4l4 4M16 8l4 4l-4 4M13 6l-2 12", looks: () => "GitHub Actions" },
+  { id: "desk", name: "Assistant", role: "Reads your messages", kinds: ["route"],
+    icon: "M4 5h16v11H9l-5 4zM8 9h8M8 12h5", looks: () => "your messages" },
 ];
 const nameOf = (kind) => WORKERS.find((w) => w.kinds.includes(kind))?.name || kind;
+const idOf = (kind) => WORKERS.find((w) => w.kinds.includes(kind))?.id || "desk";
+const glyph = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 
 const clock = (ts) => new Date(ts).toISOString().slice(11, 16);
 export function ago(ts, now) {
@@ -78,22 +87,32 @@ export async function statusView(env, paused, now = Date.now()) {
       : new Date(now).getUTCHours() >= hour ? "Today's automatic search starts within a minute."
         : `Next automatic search: today ${hour}:00 UTC.`;
 
-  const workers = `<h2>Your team right now</h2><p class="dim">${automatic} Times are UTC.</p><div class="grid">${WORKERS.map((w) => {
+  const [{ n: scanned }] = await q("SELECT COALESCE(SUM(CAST(text AS INTEGER)),0) AS n FROM events WHERE type='source' AND worker='jobs' AND ts>?", now - 86400000);
+
+  const workers = (command) => `<div class="head"><h2>Agents</h2><p class="dim">${automatic} Times are UTC.</p></div><div class="grid">${WORKERS.map((w) => {
     const mine = (t) => w.kinds.includes(t.kind);
     const now_ = running.filter(mine), queued = next.filter(mine), approval = recent.filter((t) => mine(t) && t.status === "awaiting_approval");
     const last = recent.find((t) => mine(t) && ["done", "failed", "rejected", "awaiting_approval"].includes(t.status));
-    const state = now_.map((t) => `<p><span class="pill running">● Working</span> <b>#${t.id}</b> ${esc(about(t))}<br>` +
-      `${esc(t.status === "building" ? "Waiting for GitHub to report back" : step(t)?.name || "Starting")}` +
-      `<br><span class="dim">since ${clock(t.updated)}, ${ago(t.updated, now)}</span></p>`).join("") ||
-      (queued.length ? `<p><span class="pill queued">Queued</span> ${queued.length} waiting, next ${when(queued[0])}</p>`
-        : approval.length ? `<p><span class="pill awaiting_approval">Needs your OK</span> #${approval[0].id}</p>`
-          : '<p><span class="pill">Idle</span></p>');
-    return `<div class="card worker${now_.length ? " busy" : ""}"><h3>${w.name}</h3>${state}` +
-      `${last ? `<p class="dim">Last: #${last.id} ${esc(about(last))} — <span class="${esc(last.status)}">${esc(last.status.replace("_", " "))}</span>, ${ago(last.updated, now)}</p>` : ""}` +
-      `<p class="dim">Looks at: ${esc(w.looks(env))}</p></div>`;
+    const [mode, badge] = now_.length ? ["busy", "Working"] : queued.length ? ["wait", "Queued"] : approval.length ? ["ask", "Needs your OK"] : ["idle", "Standing by"];
+    const task = now_.map((t) => `<b>${esc(t.status === "building" ? "Waiting for GitHub to report back" : step(t)?.name || "Starting")}</b>` +
+      `<span>#${t.id} ${esc(about(t))}, since ${clock(t.updated)}</span>`).join("") ||
+      (queued.length ? `<b>${queued.length} task${queued.length > 1 ? "s" : ""} in line</b><span>Next ${when(queued[0])}</span>`
+        : approval.length ? `<b>Waiting for your decision</b><span>Task #${approval[0].id}, under Activity</span>`
+          : last ? `<b>Last run ${esc(last.status.replace("_", " "))}</b><span>#${last.id} ${esc(about(last))}, ${ago(last.updated, now)}</span>`
+            : "<b>Nothing run yet</b><span>Ready for a task</span>");
+    const tail = events.filter((e) => w.kinds.includes(e.worker)).slice(-3)
+      .map((e) => `<li><time>${clock(e.ts)}</time> ${esc(e.name)}${e.text ? `: ${esc(e.text.slice(0, 70))}` : ""}</li>`).join("");
+    const looked = places.filter((p) => w.kinds.includes(p.worker)).reduce((n, p) => n + p.times, 0);
+    return `<article class="agent ${w.id} ${mode}"><header><i>${glyph(w.icon)}</i><div><h3>${w.name}</h3><span>${w.role}</span></div><em>${badge}</em></header>` +
+      `<p class="now">${task}</p><ul class="term">${tail || "<li>no activity yet</li>"}</ul>` +
+      `<footer><details><summary>${looked} lookups today</summary><p>${esc(w.looks(env))}</p></details>${w.cmd ? command(w.cmd, w.run) : ""}</footer></article>`;
   }).join("")}</div>`;
 
-  const queue = `<h2>Up next</h2><div class="card">${next.length ? `<ol>${next.slice(0, 12).map((t) =>
+  const feed = `<div class="console"><h2>Live console</h2><ol>${events.slice(-40).reverse().map((e) =>
+    `<li class="${idOf(e.worker)}${e.ok ? "" : " err"}"><time>${clock(e.ts)}</time><b>${nameOf(e.worker)}</b><span>${anchor(e.url, e.name)}${e.text ? ` ${linked(e.text)}` : ""}</span></li>`).join("") ||
+    "<li><span>Waiting for the first task.</span></li>"}</ol></div>`;
+
+  const queue = `<h2>Queue</h2><div class="card">${next.length ? `<ol>${next.slice(0, 12).map((t) =>
     `<li><b>${nameOf(t.kind)}</b> #${t.id} ${esc(about(t))} <span class="dim">— ${when(t)}</span></li>`).join("")}</ol>` +
     (next.length > 12 ? `<p class="dim">and ${next.length - 12} more</p>` : "") : "Nothing is waiting."}</div>`;
 
@@ -112,7 +131,7 @@ export async function statusView(env, paused, now = Date.now()) {
   }).join("") || '<div class="card">Nothing yet. Press Run all.</div>';
 
   return {
-    workers, queue, activity,
+    workers, queue, activity, feed, scanned,
     places: `<h2>Where they looked, last 24 hours</h2><div class="card">${table}</div>`,
     busy: running.length > 0 || (!paused && next.some((t) => !t.held)),
   };

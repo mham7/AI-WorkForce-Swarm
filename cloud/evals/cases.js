@@ -15,6 +15,9 @@ const lead = (name, facts, check) => ({
   check: (r) => Boolean(r.leads?.[0]) && check(r.leads[0], JSON.stringify(r.leads[0])) });
 
 export const CASES = [
+  { name: "scout picks one buildable idea", prompt: "scout",
+    input: "<data>\nHN launch (120 points): Show HN: Invoice reminders\nTrustMRR (MRR $900, SaaS): FormPing: form alerts\n</data>",
+    check: (r) => typeof r?.idea === "string" && r.idea.length > 10 && typeof r?.brief === "string" && r.brief.length > 40 },
   route("route: jobs", "anything new I could apply to with react?", "jobs"),
   route("route: leads", "look for dentists in Leeds who might need a website", "leads", (d) => /leeds/i.test(d.city)),
   route("route: build", "I want a tiny app that reminds freelancers to send invoices", "research", (d) => d.idea.length > 10),

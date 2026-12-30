@@ -14,7 +14,7 @@
 		"DAILY_HOUR_UTC": "4",
 		"DAILY_LEADS": "auto",
 		// company career pages to watch: greenhouse:name, lever:name, ashby:name
-		"COMPANIES": "greenhouse:gitlab,ashby:supabase",
+		"COMPANIES": "greenhouse:gitlab,ashby:supabase,ashby:posthog,ashby:linear,ashby:replit,ashby:zapier",
 		"MAX_BUILDS_PER_DAY": "3",
 		"MAX_AI_CALLS_PER_DAY": "500"
 	}

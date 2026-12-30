@@ -16,6 +16,7 @@ export const KINDS = {
   leads: { priority: 1, share: 0.85 },
   jobs: { priority: 2, share: 0.7 },
   research: { priority: 3, share: 0.55 },
+  scout: { priority: 3, share: 0.55 },
   build: { priority: 3, share: 0.55 },
   deploy: { priority: 3, share: 0.55 },
 };
@@ -26,6 +27,7 @@ leads | leads hot | leads security | leads crm | leads automation | leads websit
 leads dentists in Dubai
 drafts | contacted <number> | followups
 build <your app idea>, then yes <number> / no <number>
+scout (research what sells, then build it)
 run all | status | history | tokens | health | check | dashboard
 pause / resume`;
 
@@ -97,6 +99,7 @@ export async function command(env, text) {
   if (low === "followups") return followups(env);
   if ((m = low.match(/^contacted\s+#?(\d+)$/))) return contacted(env, Number(m[1]));
   if (low === "history") return history(env);
+  if (low === "scout") return `On it (${await add(env, "scout", {})}). I will research what sells, pick an idea and start building.`;
   if (low === "run all") {
     await addJobs(env);
     await add(env, "leads", { focus: "hot" });
@@ -122,6 +125,21 @@ async function history(env) {
   const l = await all("SELECT id,grade,name,city,contacted FROM leads ORDER BY id DESC LIMIT 10");
   return `Jobs:\n${j.map((x) => `${x.score} ${x.title} at ${x.company} ${x.url}`).join("\n") || "none yet"}\n\n` +
     `Leads:\n${l.map((x) => `#${x.id} ${x.grade} ${x.name}, ${x.city}${x.contacted ? " (contacted)" : ""}`).join("\n") || "none yet"}`;
+}
+
+/** Researches what people pay for, picks one idea and starts building it. Publishing still needs your yes. */
+async function scout(env, task) {
+  await task.log.step("Reading Hacker News, Y Combinator and TrustMRR");
+  const found = await sources.findIdeas(task.log.source);
+  if (!found.length) throw new Error("none of the idea sources answered");
+  await task.log.step(`Choosing what to build from ${found.length} products with AI`);
+  const r = await chat(env, { system: prompts.scout(env), user: `<data>\n${untrusted(found.join("\n"))}\n</data>`,
+    share: task.share, kind: "scout", json: true, log: task.log });
+  const idea = String(r.idea || "").slice(0, 600), brief = String(r.brief || "").slice(0, 2500);
+  if (!idea || !brief) throw new Error("the model did not choose an idea");
+  task.log.found(idea, "chosen to build");
+  const id = await add(env, "build", { idea, brief });
+  return { text: `Building: ${idea}\n\n${brief}\n\nThe build is task ${id}. You will be asked before anything is published.` };
 }
 
 async function research(env, task, { idea }) {
@@ -187,7 +205,7 @@ async function route(env, task, { text }) {
 }
 
 const HANDLERS = {
-  route, leads, research, build, deploy,
+  route, leads, research, scout, build, deploy,
   jobs: (env, task, input) => jobs(env, task, input, () => add(env, "jobs", { ...input, round: (input.round || 1) + 1 })),
 };
 

@@ -33,7 +33,15 @@ const range = (lo, hi, cur) => (lo || hi ? `${lo || "?"}-${hi || "?"} ${cur || "
 
 const wwr = (c) => `https://weworkremotely.com/categories/remote-${c}-jobs.rss`;
 const freelancer = (q) => `https://www.freelancer.com/api/projects/0.1/projects/active/?compact=true&limit=30&query=${encodeURIComponent(q)}`;
+const workable = (q) => `https://jobs.workable.com/api/v1/jobs?query=${encodeURIComponent(q)}&workplace=remote&day_range=14`;
 const URLS = {
+  jobspresso: "https://jobspresso.co/?feed=job_feed",
+  "workable-ai": workable("AI engineer"),
+  "workable-dotnet": workable(".NET developer"),
+  "workable-fullstack": workable("full stack developer"),
+  "workable-python": workable("python backend developer"),
+  "workable-evaluator": workable("AI trainer coding evaluator"),
+  "workable-pakistan": `${workable("developer")}&location=Pakistan`,
   remotive: "https://remotive.com/api/remote-jobs?category=software-dev&limit=100",
   jobicy: "https://jobicy.com/api/v2/remote-jobs?count=50&industry=dev",
   himalayas: "https://himalayas.app/jobs/api?limit=50",
@@ -56,14 +64,18 @@ const URLS = {
 };
 
 // Whole-web searches through Tavily (free key). Job searches are limited to hiring systems, so results are real openings.
+const SKIP = ["linkedin.com", "indeed.com", "glassdoor.com"];
 const ATS = ["boards.greenhouse.io", "job-boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com", "apply.workable.com"];
 const WEB = {
-  "web-ai": { query: "remote AI engineer OR LLM OR Claude developer, contract or worldwide", include_domains: ATS },
-  "web-dotnet": { query: "remote .NET OR C# software engineer, contract or worldwide", include_domains: ATS },
-  "web-software": { query: "remote junior software developer, contract or worldwide", include_domains: ATS },
-  "web-security": { query: "startup needs help with security questionnaire OR SOC 2 OR penetration test, freelance consultant wanted", exclude_domains: ["linkedin.com", "indeed.com", "glassdoor.com"] },
-  "web-crm": { query: "business looking to hire someone to build a CRM OR AI automation OR website, request for proposal", exclude_domains: ["linkedin.com", "indeed.com", "glassdoor.com"] },
-  "web-projects": { query: "looking to hire a freelance developer for a project, remote", exclude_domains: ["linkedin.com", "indeed.com", "glassdoor.com", "upwork.com", "fiverr.com"] },
+  "web-ai": { query: "remote AI engineer OR LLM OR agentic OR Claude developer, worldwide or contract", include_domains: ATS },
+  "web-dotnet": { query: "remote .NET OR C# software engineer, worldwide or contract", include_domains: ATS },
+  "web-software": { query: "remote junior full-stack OR backend OR Python developer, worldwide or contract", include_domains: ATS },
+  "web-boards": { query: "remote AI OR software engineer job, worldwide, posted this week", include_domains: ["linkedin.com/jobs", "wellfound.com", "workatastartup.com", "bayt.com", "dynamitejobs.com", "arc.dev"] },
+  "web-pakistan": { query: "remote software OR AI engineer job open to Pakistan", include_domains: [...ATS, "linkedin.com/jobs", "reddit.com/r/hiringpakistan"] },
+  "web-evaluator": { query: "AI coding evaluator OR AI trainer for programmers, remote, hiring now" },
+  "web-gigs": { query: "hiring freelance developer for AI OR web OR automation project", include_domains: ["upwork.com", "contra.com", "peopleperhour.com", "reddit.com/r/forhire"], project: true },
+  "web-security": { query: "startup needs help with security questionnaire OR SOC 2 OR penetration test, freelance consultant wanted", exclude_domains: SKIP, project: true },
+  "web-crm": { query: "business looking to hire someone to build a CRM OR AI automation OR website, request for proposal", exclude_domains: SKIP, project: true },
 };
 const BOARDS = {
   greenhouse: (c) => `https://boards-api.greenhouse.io/v1/boards/${c}/jobs`,
@@ -87,21 +99,29 @@ const projects = (name) => async () => ((await getJson(URLS[name])).result?.proj
     p.time_submitted, range(p.budget?.minimum, p.budget?.maximum, p.currency?.code), "freelance contract project", p.preview_description), project: true }));
 
 async function webSearch(env, name) {
+  const { project = false, ...search } = WEB[name];
   const d = await getJson("https://api.tavily.com/search", {
     method: "POST",
     headers: { authorization: `Bearer ${env.TAVILY_API_KEY.trim()}`, "content-type": "application/json" },
-    body: JSON.stringify({ ...WEB[name], max_results: 20, time_range: "week" }),
+    body: JSON.stringify({ ...search, max_results: 20, time_range: "week" }),
   });
   // results carry no date; the search itself is limited to the last week
   return (d.results || []).map((r) => {
     const url = new URL(r.url), board = ATS.includes(url.host) && url.pathname.split("/")[1];
-    const project = !WEB[name].include_domains;
     return { ...job(r.url, r.title, project ? `${url.host} (client project)` : board || url.host, "not stated", Date.now(), "",
       project ? "freelance project" : "", r.content), project, broad: project };
   });
 }
 
+const workableJobs = (name) => async () => ((await getJson(URLS[name])).jobs || []).map((j) =>
+  job(j.url, j.title, j.company?.title, j.location?.countryName || "worldwide", j.created, "", j.employmentType, j.socialSharingDescription));
+
 export const JOB_SOURCES = {
+  ...Object.fromEntries(Object.keys(URLS).filter((n) => n.startsWith("workable-")).map((n) => [n, workableJobs(n)])),
+  jobspresso: async () => (await rss(URLS.jobspresso)).map((tag) => {
+    const [company, where = ""] = tag("dc:creator").split("<br>");
+    return job(tag("link"), tag("title"), company, where.replace(/&nbsp;|⚲/g, " ").trim(), tag("pubDate"), "", "", tag("description"));
+  }),
   remotive: async () => (await getJson(URLS.remotive)).jobs.map((j) =>
     job(j.url, j.title, j.company_name, j.candidate_required_location, j.publication_date, j.salary, j.job_type, j.description)),
   jobicy: async () => ((await getJson(URLS.jobicy)).jobs || []).map((j) =>
@@ -321,4 +341,31 @@ export function findCompetitors(idea, note = quiet) {
       getJson(`https://api.github.com/search/repositories?per_page=8&sort=stars&q=${q}`)
         .then((d) => d.items.map((r) => `GitHub (${r.stargazers_count} stars): ${r.full_name}: ${r.description || ""}`))),
   ]);
+}
+
+/** What people are building and paying for right now: Hacker News launches, Y Combinator, TrustMRR verified revenue. */
+export async function findIdeas(note = quiet, now = Date.now()) {
+  const out = [];
+  const read = async (name, page, work) => {
+    try {
+      const found = await work();
+      note(name, page, true, `${found.length} products read`);
+      out.push(...found);
+    } catch (e) {
+      note(name, page, false, e.message);
+    }
+  };
+  await read("Hacker News launches", "https://news.ycombinator.com/show", async () =>
+    (await getJson(`https://hn.algolia.com/api/v1/search?tags=show_hn&hitsPerPage=15&numericFilters=points%3E60,created_at_i%3E${Math.floor(now / 1000) - 30 * 86400}`))
+      .hits.map((h) => `HN launch (${h.points} points): ${strip(h.title)}`));
+  await read("Y Combinator, newest batch", "https://www.ycombinator.com/companies", async () => {
+    const d = new Date(now);
+    const season = ["winter", "spring", "summer", "fall"][Math.floor(d.getUTCMonth() / 3)];
+    const list = await getJson(`https://yc-oss.github.io/api/batches/${season}-${d.getUTCFullYear()}.json`);
+    return list.slice(-20).map((c) => `YC startup: ${strip(c.name)}: ${strip(c.one_liner).slice(0, 140)}`);
+  });
+  await read("TrustMRR, fastest growing", "https://trustmrr.com", async () =>
+    (await getJson("https://trustmrr.com/api/ai/discovery")).fastestGrowingStartups.filter((s) => s.revenue?.last30Days > 0).slice(0, 20).map((s) =>
+      `TrustMRR ($${Math.round(s.revenue.last30Days)} in 30 days,${s.category || "no category"}): ${strip(s.name)}: ${strip(s.description).slice(0, 140)}`));
+  return out;
 }

@@ -339,3 +339,20 @@ test("jobs are listed even when no AI is available", async () => {
   await runNext(env);
   assert.match(await view(), /class="score new">New[\s\S]*\.NET Developer/);
 });
+
+test("research-and-build reads what sells, then starts a build but publishes nothing", async () => {
+  const dispatched = [];
+  env.GITHUB_TOKEN = "g"; env.BUILDER_REPO = "me/apps";
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("dispatches")) dispatched.push(u.split("/").at(-2));
+    if (u.includes("trustmrr")) return Response.json({ fastestGrowingStartups: [{ name: "FormPing", description: "form alerts", revenue: { last30Days: 900 } }] });
+    return Response.json(u.includes("yc-oss") ? [] : { hits: [] });
+  };
+  reply = JSON.stringify({ idea: "Alerts when a contact form breaks", brief: "Small sites lose leads when forms fail silently." });
+  await command(env, "scout");
+  while (await runNext(env));
+  assert.deepEqual(dispatched, ["build.yml"]);
+  assert.ok((await events()).some((e) => e.name === "TrustMRR, fastest growing" && e.ok));
+  assert.match(await view(), /Most used model: <b>[^<]*llama[\s\S]*AI calls today<\/b><span>499 left of 500/);
+});

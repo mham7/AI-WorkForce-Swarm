@@ -65,7 +65,7 @@ export async function chat(env, { system, user, share = 1, json = false, maxToke
   const rows = async (sql, ...args) => (await env.DB.prepare(sql).bind(...args).all()).results;
   const cool = Object.fromEntries((await rows("SELECT provider,until FROM cooldowns")).map((r) => [r.provider, r.until]));
   const used = Object.fromEntries((await rows("SELECT provider,tokens,calls FROM usage WHERE day=?", day)).map((r) => [r.provider, r]));
-  const calls = Object.values(used).reduce((n, r) => n + r.calls, 0);
+  const calls = Object.values(used).filter((r) => r.provider !== "tavily").reduce((n, r) => n + r.calls, 0);
   if (calls >= (Number(env.MAX_AI_CALLS_PER_DAY) || 500)) throw new NoBudget("daily limit on AI calls reached");
   for (const p of available(env)) {
     if (cool[p.name] > now || (used[p.name]?.tokens || 0) >= (Number(setting(env, p, "BUDGET")) || p.budget) * share) continue;

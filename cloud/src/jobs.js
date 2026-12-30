@@ -1,4 +1,4 @@
-import { chat } from "./llm.js";
+import { chat, today } from "./llm.js";
 import { prompts } from "./prompts.js";
 import { fetchJobs, sourceUrl } from "./sources.js";
 import { rejected, openToYou, jobKey } from "./filters.js";
@@ -12,6 +12,9 @@ const PREFERRED = /\bai\b|\bllm|claude|agent|\.net|c#|software|developer|securit
 export async function jobs(env, task, { source, filter = "", round = 1 }, again) {
   const { log } = task, url = sourceUrl(source);
   await log.step(`Reading job listings from ${source}`);
+  if (source.startsWith("web-"))
+    await env.DB.prepare("INSERT INTO usage(day,provider,tokens,calls) VALUES(?,'tavily',0,1) ON CONFLICT(day,provider) DO UPDATE SET calls=calls+1")
+      .bind(today()).run();
   const all = await fetchJobs(source, env).catch((e) => {
     log.source(source, url, false, e.message);
     throw e;
