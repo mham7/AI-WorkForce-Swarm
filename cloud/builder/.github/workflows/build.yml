@@ -46,16 +46,33 @@ jobs:
       contents: write
     env:
       ID: ${{ inputs.task_id }}
+    outputs:
+      repo: ${{ steps.repo.outputs.url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: app, path: "apps/${{ inputs.task_id }}" }
+      # a copy stays here because the deploy job publishes from it
       - run: |
-          git config user.name workforce
-          git config user.email workforce@users.noreply.github.com
+          git config --global user.name workforce
+          git config --global user.email workforce@users.noreply.github.com
           git add "apps/$ID"
           git commit -m "Build app $ID"
           git push
+      # this job only copies files: none of the generated code runs where the token is
+      - name: Create a private repository for the app
+        id: repo
+        env:
+          GH_TOKEN: ${{ secrets.APPS_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "APPS_TOKEN is not set, so the app stays in this repository."; exit 0; fi
+          cp -r "apps/$ID" "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"
+          git init -q -b main && git add -A && git commit -q -m "First version"
+          gh api user/repos -f name="app-$ID" -F private=true --silent
+          gh auth setup-git
+          git push -q "https://github.com/$OWNER/app-$ID.git" main
+          echo "url=https://github.com/$OWNER/app-$ID" >> "$GITHUB_OUTPUT"
 
   report:
     needs: [build, publish]
@@ -67,7 +84,7 @@ jobs:
           ID: ${{ inputs.task_id }}
           SECRET: ${{ secrets.CALLBACK_SECRET }}
           URL: ${{ secrets.WORKFORCE_URL }}
-          LINK: ${{ needs.publish.result == 'success' && format('{0}/{1}/tree/main/apps/{2}', github.server_url, github.repository, inputs.task_id) || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+          LINK: ${{ needs.publish.result == 'success' && (needs.publish.outputs.repo || format('{0}/{1}/tree/main/apps/{2}', github.server_url, github.repository, inputs.task_id)) ||format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
         run: |
           curl -sf "${URL%/}/callback" -H "authorization: Bearer $SECRET" -H 'content-type: application/json' \
             -d "{\"task_id\":\"$ID\",\"ok\":$OK,\"url\":\"$LINK\"}"

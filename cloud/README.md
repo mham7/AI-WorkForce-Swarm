@@ -80,6 +80,11 @@ Some free tiers may keep or train on what you send, including your profile and t
        npx wrangler secret put GITHUB_TOKEN
        npx wrangler secret put BUILDER_REPO     # yourname/yourrepo
 
+4. So that each app gets its own private repo (`app-<task number>`), add the secret `APPS_TOKEN` to the builder
+   repo: a fine-grained token for **all repositories** with Administration and Contents: read and write. It is only
+   given to the job that copies files, never to the one running generated code. Without it, apps stay in
+   `apps/<task number>/` in the builder repo.
+
 The coding agent can see the model keys while it runs code it wrote, so use free keys with no billing attached.
 
 ## Guardrails

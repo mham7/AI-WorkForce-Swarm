@@ -57,6 +57,8 @@ Read-Host "  CALLBACK_SECRET  (copied to your clipboard: paste it), then press E
 Set-Clipboard $url
 Read-Host "  WORKFORCE_URL    (copied to your clipboard: paste it), then press Enter"
 Set-Clipboard " "
+Write-Host "  APPS_TOKEN             so each app gets its own private repo. A second token from the same page:"
+Write-Host "                         'All repositories', with Administration and Contents -> Read and write"
 Write-Host "  GEMINI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY   your model keys (at least one)"
 Write-Host "  CLOUDFLARE_API_TOKEN    dash.cloudflare.com/profile/api-tokens, template 'Edit Cloudflare Workers'"
 Write-Host "  CLOUDFLARE_ACCOUNT_ID   shown on the Workers & Pages page of your Cloudflare dashboard"
