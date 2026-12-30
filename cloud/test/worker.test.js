@@ -69,6 +69,18 @@ test("each kind of work starts with the model suited to it", () => {
   assert.deepEqual(names(""), ["openrouter", "gemini", "groq", "workers"]);
 });
 
+test("Vera keeps a log of the orders you give her", async () => {
+  Object.assign(env, { DASHBOARD_PASSWORD: "pw" });
+  const login = await worker.fetch(new Request("https://w.dev/login", { method: "POST", body: new URLSearchParams({ password: "pw" }) }), env, { waitUntil() {} });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const get = async (init = {}) => (await worker.fetch(new Request("https://w.dev/", { ...init, headers: { cookie } }), env, { waitUntil() {} })).text();
+  const c = (await get()).match(/name="c" value="([0-9a-f]+)"/)[1];
+  await get({ method: "POST", body: new URLSearchParams({ c, cmd: "pause" }) });
+  const page = await get();
+  assert.match(page, /Order log \(1\)/);
+  assert.match(page, /<b>pause<\/b>/);
+});
+
 test("clients run before jobs", async () => {
   await add(env, "jobs", { source: "remotive" });
   await add(env, "route", { text: "x" });
@@ -285,9 +297,9 @@ test("password login: wrong is refused and limited, right one works and shows th
 const events = async () => (await env.DB.prepare("SELECT * FROM events ORDER BY id").all()).results;
 const view = async () => {
   env.DASHBOARD_PASSWORD = "pw";
-  const res = await worker.fetch(new Request("https://w.example/login", { method: "POST", body: new URLSearchParams({ password: "pw" }) }), env, {});
+  const res = await worker.fetch(new Request("https://w.example/login", { method: "POST", body: new URLSearchParams({ password: "pw" }) }), env, { waitUntil() {} });
   const cookie = res.headers.get("set-cookie").split(";")[0];
-  return (await worker.fetch(new Request("https://w.example/", { headers: { cookie } }), env, {})).text();
+  return (await worker.fetch(new Request("https://w.example/", { headers: { cookie } }), env, { waitUntil() {} })).text();
 };
 
 test("a job run shows where it looked, what was turned away, and which AI scored it", async () => {

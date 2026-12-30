@@ -48,6 +48,7 @@ export function logger(env, task, worker) {
     ai: (name, ok, text) => add("ai", name, text, "", ok),
     found: (name, text, url) => add("found", name, text, url),
     note: (name, ok = true) => add("note", name, "", "", ok),
+    order: (said, reply) => add("order", said, reply),
     flush,
   };
 }

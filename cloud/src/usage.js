@@ -75,7 +75,7 @@ export async function usageView(env, now = Date.now()) {
   }).join("")}</ul>`;
 
   const top = `<div class="split even"><div class="card"><h3>Which model does what</h3>${routes}</div>` +
-    `<div class="card"><h3>Agent activity, last 24 hours</h3>${columns(hours, ", red failed")}</div></div>`;
+    `<div class="card"><h3>Agent activity, last 24 hours</h3>${columns(hours, ", orange failed")}</div></div>`;
 
   return { top, section: `<section id="usage"><h2>Limits and usage</h2>
 <div class="card"><p>${ranked.length ? `Most used model: <b>${esc(model(ranked[0][0]))}</b> (${esc(ranked[0][0])}), ${Math.round((ranked[0][1].tokens / (all || 1)) * 100)}% of ${num(all)} tokens in the last 30 days.` : "No model has been used yet."}</p>

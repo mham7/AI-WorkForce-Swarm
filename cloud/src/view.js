@@ -63,6 +63,23 @@ const line = (e) => {
   return `<li class="${esc(e.type)}"><time>${clock(e.ts)}</time>${mark}${name}${e.text ? ` — ${linked(e.text)}` : ""}</li>`;
 };
 
+/** The agents as a stack of hardware units. A working one turns light and its lamps blink. */
+function rack(states) {
+  const W = 190, D = 96, H = 34, cos = 0.866, x = 172;
+  const at = (dx, dy) => `${(x + dx).toFixed(1)},${dy.toFixed(1)}`;
+  const units = WORKERS.map((w, i) => {
+    const y = 160 + i * (H + 11), l = [-W * cos, -W * 0.5], r = [D * cos, -D * 0.5];
+    return `<g class="unit ${states[i]}"><polygon class="top" points="${at(0, y)} ${at(l[0], y + l[1])} ${at(l[0] + r[0], y + l[1] + r[1])} ${at(r[0], y + r[1])}"/>` +
+      `<polygon class="front" points="${at(0, y)} ${at(l[0], y + l[1])} ${at(l[0], y + l[1] + H)} ${at(0, y + H)}"/>` +
+      `<polygon class="side" points="${at(0, y)} ${at(r[0], y + r[1])} ${at(r[0], y + r[1] + H)} ${at(0, y + H)}"/>` +
+      `<g transform="matrix(${cos},0.5,0,1,${(x + l[0]).toFixed(1)},${(y + l[1]).toFixed(1)})"><text x="14" y="22">${w.name}</text>` +
+      `<rect class="lamp" x="${W - 40}" y="11" width="7" height="12"/><rect class="lamp" x="${W - 28}" y="11" width="7" height="12"/><rect class="lamp" x="${W - 16}" y="11" width="7" height="12"/></g></g>`;
+  });
+  // drawn from the bottom up, so each unit sits on the one below
+  return `<svg class="rack" viewBox="0 0 270 ${160 + WORKERS.length * (H + 11) + 10}" role="img" aria-label="${states.filter((s) => s === "busy").length} agents working">` +
+    `<circle class="orbit" cx="135" cy="180" r="128"/><path class="arc" d="M135 308a128 128 0 0 0 128-128"/>${units.reverse().join("")}</svg>`;
+}
+
 export async function statusView(env, paused, now = Date.now()) {
   const q = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
   const cols = "id,kind,status,input,priority,run_after,lease_until,created,updated";
@@ -89,6 +106,8 @@ export async function statusView(env, paused, now = Date.now()) {
 
   const [{ n: scanned }] = await q("SELECT COALESCE(SUM(CAST(text AS INTEGER)),0) AS n FROM events WHERE type='source' AND worker='jobs' AND ts>?", now - 86400000);
 
+  const states = WORKERS.map((w) => (running.some((t) => w.kinds.includes(t.kind)) ? "busy"
+    : next.some((t) => w.kinds.includes(t.kind)) ? "wait" : "idle"));
   const workers = (command) => `<div class="head"><h2>Agents</h2><p class="dim">${automatic} Times are UTC.</p></div><div class="grid">${WORKERS.map((w) => {
     const mine = (t) => w.kinds.includes(t.kind);
     const now_ = running.filter(mine), queued = next.filter(mine), approval = recent.filter((t) => mine(t) && t.status === "awaiting_approval");
@@ -132,6 +151,7 @@ export async function statusView(env, paused, now = Date.now()) {
 
   return {
     workers, queue, activity, feed, scanned,
+    rack: rack(states), working: running.length, queued: next.length,
     places: `<h2>Where they looked, last 24 hours</h2><div class="card">${table}</div>`,
     busy: running.length > 0 || (!paused && next.some((t) => !t.held)),
   };
