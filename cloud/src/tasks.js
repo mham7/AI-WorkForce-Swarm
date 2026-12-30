@@ -159,7 +159,11 @@ async function deploy(env, task, { build_id }) {
 }
 
 async function route(env, task, { text }) {
-  const d = checkRoute(await chat(env, { system: prompts.route(env), user: text, share: task.share, kind: "route", json: true }));
+  // lets "tell me more about the second one" work: the last thing you were sent goes along
+  const last = await env.DB.prepare("SELECT result FROM tasks WHERE id<>? AND status IN ('done','awaiting_approval') " +
+    "AND result<>'' ORDER BY updated DESC LIMIT 1").bind(task.id).first();
+  const before = last ? `<data>\nThe last thing you sent them:\n${untrusted(last.result.slice(0, 1500))}\n</data>\n\n` : "";
+  const d = checkRoute(await chat(env, { system: prompts.route(env), user: before + text, share: task.share, kind: "route", json: true }));
   if (d.action === "jobs") {
     await addJobs(env, String(d.query || "").toLowerCase().split(/\s+/)[0] || "");
     return { text: "Searching the job boards." };

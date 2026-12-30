@@ -38,7 +38,7 @@ const table = (title, rows) => `<h2>${title}</h2>` + (rows.length
     `<tr>${Object.values(r).map((v) => `<td>${esc(v)}`).join("")}</tr>`).join("")}</table>`
   : "<p>Nothing yet.</p>");
 
-export async function dashboard(request, env) {
+export async function dashboard(request, env, run) {
   const url = new URL(request.url);
   if (url.pathname === "/login" && request.method === "GET")
     return page(`<form method="post"><input type="hidden" name="t" value="${esc(url.searchParams.get("t"))}"><button>Log in</button></form>`);
@@ -55,11 +55,23 @@ export async function dashboard(request, env) {
   const ok = s && await env.DB.prepare("SELECT 1 AS ok FROM logins WHERE hash=? AND kind='session' AND expires>?")
     .bind(await hash(s), Date.now()).first();
   if (!ok) return page("<p>Private. Send “dashboard” to your bot for a login link.</p>", 401);
+  // apps you build share your workers.dev site, so a form must also prove it came from this page
+  const csrf = await hash(`form:${s}`);
+  let answer = "";
+  if (url.pathname === "/" && request.method === "POST") {
+    const form = await request.formData();
+    if (form.get("c") !== csrf) return page("<p>Reload the page and try again.</p>", 403);
+    answer = await run(String(form.get("text") || ""));
+  }
   const q = async (sql) => (await env.DB.prepare(sql).all()).results;
   const h = await healthData(env);
   return page("<h1>Workforce</h1>" + (h.paused ? "<p><b>Paused.</b></p>" : "") +
+    `<form method="post" action="/"><input type="hidden" name="c" value="${csrf}">
+<textarea name="text" rows="3" style="width:100%" placeholder="Try: help, run all, jobs ai, leads dentists in Dubai, yes 3"></textarea>
+<button>Send</button> <a href="/">Refresh results</a></form>` +
+    (answer ? `<p style="white-space:pre-wrap">${esc(answer)}</p>` : "") +
     table("AI providers, last 24 hours", h.providers) + table("Recent errors", h.errors) +
-    table("Tasks", await q("SELECT id,kind,status,substr(result,1,600) AS result FROM tasks ORDER BY id DESC LIMIT 30")) +
+    table("Tasks", await q("SELECT id,kind,status,substr(result,1,3000) AS result FROM tasks ORDER BY id DESC LIMIT 30")) +
     table("Clients", await q("SELECT id,grade,score,name,city,contact,problem,service,contacted IS NOT NULL AS contacted FROM leads ORDER BY id DESC LIMIT 60")) +
     table("Jobs", await q("SELECT score,title,company,location,salary,why,url FROM jobs WHERE score>=60 ORDER BY created DESC,score DESC LIMIT 60")) +
     table("Tokens", await q("SELECT day,provider,tokens,calls FROM usage ORDER BY day DESC,provider LIMIT 30")));

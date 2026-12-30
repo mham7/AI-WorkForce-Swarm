@@ -32,6 +32,8 @@ you the replies. No Gmail password leaves Google, and no domain is needed.
 4. In the editor choose `install`, press Run, and allow access. It asks for Gmail access because it is your script
    reading and sending your mail.
 5. Email yourself with the text `hey workforce help`. The reply comes within a few minutes.
+6. For the web page, email yourself `hey workforce dashboard` and open the link. It has a command box and shows
+   tasks, clients, jobs and usage. Run the script in the Gmail account you want the mail in.
 
 ## Free AI keys
 

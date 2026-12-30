@@ -77,7 +77,11 @@ export default {
     if (request.method === "POST" && pathname === "/telegram") return telegram(request, env, ctx);
     if (request.method === "POST" && pathname === "/mail") return mail(request, env, ctx);
     if (request.method === "POST" && pathname === "/callback") return callback(request, env);
-    return dashboard(request, env);
+    return dashboard(request, env, async (text) => {
+      const reply = await command(env, text);
+      ctx.waitUntil(runNext(env));
+      return reply;
+    });
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(tick(env));

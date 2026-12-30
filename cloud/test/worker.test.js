@@ -221,3 +221,22 @@ test("Gmail script: only the keyword counts, and quoted mail is ignored", () => 
   assert.equal(box.command("thanks\n> hey workforce build x", "Re: note"), null);
   assert.equal(box.command("Workforce says:\n\ndone\n-- \nstart with: hey workforce", "Workforce: done"), null);
 });
+
+test("the web page takes commands only from a logged in form, and follow-ups carry context", async () => {
+  const get = (url, init) => worker.fetch(new Request(url, init), env, { waitUntil: (p) => { pending = p; } });
+  const token = (await command(env, "dashboard")).split("t=")[1];
+  const cookie = (await get("https://w.example/login", { method: "POST", body: new URLSearchParams({ t: token }) }))
+    .headers.get("set-cookie").split(";")[0];
+  const page = await (await get("https://w.example/", { headers: { cookie } })).text();
+  const c = page.match(/name="c" value="([0-9a-f]+)"/)[1];
+  const post = (body) => get("https://w.example/", { method: "POST", headers: { cookie }, body: new URLSearchParams(body) });
+  assert.equal((await post({ text: "pause" })).status, 403);
+  assert.equal((await tasks()).length, 0);
+  const seen = [];
+  env.AI.run = async (model, { messages }) => { seen.push(messages[1].content); return { response: reply }; };
+  assert.equal((await post({ c, text: "hello" })).status, 200);
+  await pending;
+  await post({ c, text: "tell me more" });
+  await pending;
+  assert.match(seen[1], /last thing you sent them:\nhello[\s\S]*tell me more/);
+});
