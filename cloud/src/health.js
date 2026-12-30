@@ -1,4 +1,6 @@
 // What is working and what is not, over the last 24 hours.
+import { withEvents } from "./log.js";
+
 export async function healthData(env) {
   const since = Date.now() - 86400000;
   const all = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
@@ -25,6 +27,7 @@ export async function cleanup(env, now = Date.now()) {
   const day = 86400000;
   await env.DB.prepare("DELETE FROM state WHERE key LIKE 'fail:%'").run();
   await env.DB.prepare("DELETE FROM calls WHERE ts<?").bind(now - 14 * day).run();
+  await withEvents(env, () => env.DB.prepare("DELETE FROM events WHERE ts<?").bind(now - 7 * day).run());
   await env.DB.prepare("DELETE FROM tasks WHERE updated<? AND status IN ('done','failed','rejected')").bind(now - 90 * day).run();
   await env.DB.prepare("DELETE FROM state WHERE key LIKE 'update:%' AND CAST(value AS INTEGER)<?").bind(now - 2 * day).run();
 }

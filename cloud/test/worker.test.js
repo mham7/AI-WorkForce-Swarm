@@ -8,11 +8,15 @@ import { command, runNext, add } from "../src/tasks.js";
 import { chat, NoBudget } from "../src/llm.js";
 import { eligible } from "../src/filters.js";
 import * as guard from "../src/guard.js";
+import { upcoming } from "../src/view.js";
+import { logger } from "../src/log.js";
+import { cleanup } from "../src/health.js";
 
 // the small part of the D1 API the Worker uses, on real SQLite
-function d1() {
+const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
+function d1(sql = schema) {
   const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
+  db.exec(sql);
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     first: async () => db.prepare(sql).all(...args)[0] || null,
@@ -263,4 +267,61 @@ test("password login: wrong is refused and limited, right one works and shows th
   const html = await (await get({ headers: { cookie: res.headers.get("set-cookie").split(";")[0] } })).text();
   assert.match(html, /Approve/);
   assert.match(html, /&#60;img&#62; <a href="https:\/\/ok\.example\/a"/);
+});
+
+const events = async () => (await env.DB.prepare("SELECT * FROM events ORDER BY id").all()).results;
+const view = async () => {
+  env.DASHBOARD_PASSWORD = "pw";
+  const res = await worker.fetch(new Request("https://w.example/login", { method: "POST", body: new URLSearchParams({ password: "pw" }) }), env, {});
+  const cookie = res.headers.get("set-cookie").split(";")[0];
+  return (await worker.fetch(new Request("https://w.example/", { headers: { cookie } }), env, {})).text();
+};
+
+test("a job run shows where it looked, what was turned away, and which AI scored it", async () => {
+  env.DB = d1(schema.replace(/^CREATE .*\bevents\b.*$/gm, "")); // an existing database has no events table yet
+  const at = new Date().toISOString();
+  globalThis.fetch = async () => Response.json({ jobs: [
+    { url: "https://r.example/1", title: "AI Engineer", company_name: "Acme", candidate_required_location: "Worldwide", publication_date: at },
+    { url: "https://r.example/2", title: "AI Engineer", company_name: "Acme", candidate_required_location: "USA Only", publication_date: at }] });
+  reply = JSON.stringify({ jobs: [{ i: 0, score: 40, why: "weak match" }] });
+  await add(env, "jobs", { source: "remotive" });
+  await runNext(env);
+  const log = (await events()).map((e) => `${e.type} ${e.name} ${e.text}`).join("\n");
+  assert.match(log, /source remotive 2 fetched · 1 passed your filters · 1 new · turned away: 1 location not open to you/);
+  assert.match(log, /ai workers /);
+  assert.match(log, /note 1 scored · 0 kept/);
+  const html = await view();
+  assert.match(html, /href="https:\/\/remotive\.com\/api/);
+  assert.match(html, /Where they looked[\s\S]*remotive[\s\S]*1 passed your filters/);
+});
+
+test("a lead run logs each place, never a key or a contact address", async () => {
+  env.PAGESPEED_KEY = "super-secret-key";
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("nominatim")) return Response.json([{ boundingbox: ["1", "2", "3", "4"] }]);
+    if (u.includes("overpass-api.de")) return new Response("busy", { status: 504 });
+    if (u.includes("interpreter")) return Response.json({ elements: [{ tags: { name: "Smile", website: "https://smile.example" } }] });
+    if (u.includes("pagespeed")) return Response.json({ lighthouseResult: { categories: { performance: { score: 0.3 } } } });
+    return new Response("<title>x</title><a href='mailto:hi@smile.example'>mail</a>");
+  };
+  reply = JSON.stringify({ leads: [{ i: 0, score: 70, subject: "s", email: "e" }] });
+  await command(env, "leads dentists in Dubai");
+  await runNext(env);
+  const rows = await events();
+  for (const name of ["Nominatim (find the city)", "Overpass (map search)", "Their website", "Google PageSpeed", "About page", "Google News"])
+    assert.ok(rows.some((e) => e.name === name), name);
+  assert.ok(rows.some((e) => e.name === "Overpass (map search)" && !e.ok));
+  assert.doesNotMatch(JSON.stringify(rows), /super-secret-key|hi@smile/);
+});
+
+test("the queue gives a wait for each task, and old log lines are removed", async () => {
+  const now = Date.now(), t = (id, priority, run_after = 0) => ({ id, priority, run_after, status: "queued" });
+  assert.deepEqual(upcoming([t(1, 2), t(2, 1), t(3, 1, now + 600000)], now).map((x) => [x.id, x.minutes]), [[2, 1], [1, 2], [3, 10]]);
+  const log = logger(env, 1, "jobs");
+  await log.step("old");
+  await env.DB.prepare("UPDATE events SET ts=?").bind(now - 8 * 86400000).run();
+  await log.step("new");
+  await cleanup(env, now);
+  assert.deepEqual((await events()).map((e) => e.name), ["new"]);
 });

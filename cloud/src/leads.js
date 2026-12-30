@@ -47,34 +47,39 @@ function drafted(d, profile) {
 }
 
 export async function leads(env, task, input) {
+  const { log } = task;
   const hot = input.focus === "hot";
   const { category, city } = hot ? { category: "hiring contractors", city: "remote" }
     : input.category ? input : await nextSearch(env, input.focus || "any");
-  const found = hot ? await sources.findHiring() : await sources.findBusinesses(category, city);
+  await log.step(hot ? "Looking for companies that say they hire contractors" : `Searching the map for ${category} in ${city}`);
+  const found = hot ? await sources.findHiring(log.source) : await sources.findBusinesses(category, city, log.source);
   const keyed = found.map((b) => ({ ...b, key: `${b.name}|${city}`.toLowerCase() }));
   const { results } = await env.DB.prepare("SELECT key FROM leads WHERE key IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify(keyed.map((b) => b.key))).all();
   const seen = new Set(results.map((r) => r.key));
   const fresh = keyed.filter((b) => !seen.has(b.key) && (seen.add(b.key), true)).slice(0, 3);
+  log.note(`${found.length} found · ${fresh.length} new picked to check (3 at most per run)`);
   if (!fresh.length) return { text: `No new leads for ${category} in ${city}.` };
 
   for (const b of fresh) {
-    const a = b.website ? await sources.audit(b.website) : { facts: [] };
+    await log.step(`Checking ${b.name}`);
+    const a = b.website ? await sources.audit(b.website, log.source) : { facts: [] };
     b.facts = hot ? [`posted that they take contractors: ${b.text}`] : [...a.facts];
     if (b.website && !hot) {
-      const score = await sources.speed(env, b.website);
+      const score = await sources.speed(env, b.website, log.source);
       if (score !== null && score < 50) b.facts.push(`Google mobile speed score ${score}/100`);
       b.speed = score;
-      b.about = await sources.about(b.website);
+      b.about = await sources.about(b.website, log.source);
     }
-    b.news = await sources.news(b.name, hot ? "" : city);
+    b.news = await sources.news(b.name, hot ? "" : city, log.source);
     b.grade = hot ? "HOT" : a.facts.length >= 2 ? "WARM" : "COLD";
     b.contact = [a.email, b.contact, a.linkedin].filter(Boolean).join(" · ");
     b.source ||= b.website || "https://www.openstreetmap.org";
   }
   const list = fresh.map((b, i) => `${i}. ` + untrusted(`${b.name} (${category}, ${city}) facts: ${b.facts.join("; ") || "none verified"}` +
     ` | about page: ${b.about || "nothing"} | possible news: ${b.news.map((n) => n.title).join("; ") || "none"}`)).join("\n");
-  const r = await chat(env, { system: prompts.leads(env), user: `<data>\n${list}\n</data>`, share: task.share, kind: "leads", json: true, maxTokens: 2500 });
+  await log.step(`Grading ${fresh.length} and writing drafts with AI`);
+  const r = await chat(env, { system: prompts.leads(env), user: `<data>\n${list}\n</data>`, share: task.share, kind: "leads", json: true, maxTokens: 2500, log });
 
   const out = [];
   for (const [i, b] of fresh.entries()) {
@@ -92,6 +97,8 @@ export async function leads(env, task, input) {
     if (row) out.push(row);
   }
   out.sort((a, b) => b.score - a.score);
+  log.note(`${out.length} saved to Clients`);
+  for (const l of out) log.found(`${l.grade} ${l.score}/100 ${l.name}`, l.problem, l.source);
   return { text: out.length ? `${out.map(show).join("\n\n———\n\n")}\n\nNothing was sent. After you send one, reply "contacted <number>".` : "No drafts came back." };
 }
 

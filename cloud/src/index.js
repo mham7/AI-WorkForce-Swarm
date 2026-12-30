@@ -1,6 +1,7 @@
 import { command, finish, runNext, tick, add } from "./tasks.js";
 import { dashboard, hash } from "./dashboard.js";
 import { send } from "./telegram.js";
+import { logger } from "./log.js";
 
 const same = async (a, b) => Boolean(a && b) && (await hash(a)) === (await hash(b));
 
@@ -33,6 +34,9 @@ async function callback(request, env) {
   const t = await env.DB.prepare("SELECT * FROM tasks WHERE id=? AND status='building'").bind(Number(task_id)).first();
   if (!t) return new Response("unknown task", { status: 404 });
   const link = /^https:\/\/[^\s"<>]+$/.test(url || "") ? url : "";
+  const log = logger(env, t.id, t.kind);
+  log.source("GitHub Actions", link, Boolean(ok), ok ? `${t.kind} finished` : `${t.kind} failed`);
+  await log.flush();
   if (!ok) {
     await finish(env, t.id, "failed", `${t.kind} failed ${link}`);
     await send(env, `Task ${t.id} ${t.kind} failed. ${link}`);

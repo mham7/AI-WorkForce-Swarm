@@ -8,6 +8,7 @@ import { email } from "./email.js";
 import { checkRoute, untrusted } from "./guard.js";
 import { healthText, cleanup } from "./health.js";
 import { loginLink } from "./dashboard.js";
+import { logger } from "./log.js";
 
 // priority: lower runs first. share: how much of each daily token budget the work may use.
 export const KINDS = {
@@ -121,10 +122,13 @@ async function history(env) {
 }
 
 async function research(env, task, { idea }) {
-  const found = await sources.findCompetitors(idea).catch(() => []);
+  await task.log.step("Searching Hacker News and GitHub for similar products");
+  const found = await sources.findCompetitors(idea, task.log.source).catch(() => []);
+  await task.log.step(`Writing a brief from ${found.length} results with AI`);
   const brief = await chat(env, {
     system: prompts.research(env),
     kind: "research",
+    log: task.log,
     user: `Idea: ${idea}\n<data>\n${untrusted(found.join("\n")) || "nothing found"}\n</data>`,
     share: task.share,
   });
@@ -149,12 +153,16 @@ async function build(env, task, { idea, brief }) {
   const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM tasks WHERE kind='build' AND id<>? AND status IN ('building','done','awaiting_approval','failed') AND updated>=?")
     .bind(task.id, midnight).first();
   if (n >= (Number(env.MAX_BUILDS_PER_DAY) || 3)) return { defer: midnight + 86400000, why: "daily build limit reached" };
+  await task.log.step("Asking GitHub to build and test the app");
   await dispatch(env, "build.yml", { task_id: String(task.id), prompt: prompts.build(idea, brief).slice(0, 20000) });
+  task.log.source("GitHub Actions", `https://github.com/${env.BUILDER_REPO}/actions`, true, "build started");
   return { text: "Building now on GitHub. I will message you when it finishes.", status: "building" };
 }
 
 async function deploy(env, task, { build_id }) {
+  await task.log.step("Asking GitHub to deploy the app");
   await dispatch(env, "deploy.yml", { task_id: String(task.id), build_id: String(build_id) });
+  task.log.source("GitHub Actions", `https://github.com/${env.BUILDER_REPO}/actions`, true, "deploy started");
   return { text: "Deploying now.", status: "building" };
 }
 
@@ -163,7 +171,8 @@ async function route(env, task, { text }) {
   const last = await env.DB.prepare("SELECT result FROM tasks WHERE id<>? AND status IN ('done','awaiting_approval') " +
     "AND result<>'' ORDER BY updated DESC LIMIT 1").bind(task.id).first();
   const before = last ? `<data>\nThe last thing you sent them:\n${untrusted(last.result.slice(0, 1500))}\n</data>\n\n` : "";
-  const d = checkRoute(await chat(env, { system: prompts.route(env), user: before + text, share: task.share, kind: "route", json: true }));
+  await task.log.step("Reading your message with AI");
+  const d = checkRoute(await chat(env, { system: prompts.route(env), user: before + text, share: task.share, kind: "route", json: true, log: task.log }));
   if (d.action === "jobs") {
     await addJobs(env, String(d.query || "").toLowerCase().split(/\s+/)[0] || "");
     return { text: "Searching the job boards." };
@@ -188,22 +197,27 @@ export async function runNext(env) {
     "SELECT id FROM tasks WHERE (status='queued' AND run_after<=?) OR (status='running' AND lease_until<?) " +
     "ORDER BY priority,id LIMIT 1) RETURNING *").bind(now + 600000, now, now, now).first();
   if (!t) return null;
+  const log = logger(env, t.id, t.kind);
   try {
     if (t.attempts > 3) throw new Error("stopped part way three times");
-    const out = await HANDLERS[t.kind](env, { ...t, ...KINDS[t.kind] }, JSON.parse(t.input));
+    const out = await HANDLERS[t.kind](env, { ...t, ...KINDS[t.kind], log }, JSON.parse(t.input));
     if (out.defer) {
+      log.note(`Put off: ${out.why}`, false);
       await env.DB.prepare("UPDATE tasks SET status='queued', run_after=?, attempts=attempts-1, result=?, updated=? WHERE id=?")
         .bind(out.defer, out.why, now, t.id).run();
+      await log.flush();
       return t.id;
     }
     if (out.approve) await finish(env, t.id, "awaiting_approval", out.text, { ...JSON.parse(t.input), next: out.approve });
     else await finish(env, t.id, out.status || "done", out.text);
+    log.note(out.approve ? "Waiting for your approval" : out.status === "building" ? "Waiting for GitHub to report back" : "Finished");
     if (out.text) {
       await send(env, out.text);
       await email(env, `Workforce: ${t.kind}`, out.text);
     }
   } catch (e) {
     if (e instanceof NoBudget) {
+      log.note(`No AI provider available, will try again in 15 minutes: ${e.message}`, false);
       await env.DB.prepare("UPDATE tasks SET status='queued', run_after=?, attempts=attempts-1, result=?, updated=? WHERE id=?")
         .bind(now + 900000, e.message.slice(0, 500), now, t.id).run();
       // always answer a message; for background work, say so at most once a day
@@ -211,11 +225,13 @@ export async function runNext(env) {
       if (first) await send(env, `No AI provider is available right now, I will retry. ${e.message}`.slice(0, 1000));
     } else {
       const again = t.attempts < 3 && t.kind !== "build" && t.kind !== "deploy";
+      log.note(`${again ? "Failed, will try again in 2 minutes" : "Failed"}: ${e.message}`, false);
       await env.DB.prepare("UPDATE tasks SET status=?, run_after=?, result=?, updated=? WHERE id=?")
         .bind(again ? "queued" : "failed", now + 120000, e.message.slice(0, 500), now, t.id).run();
       if (!again) await send(env, `Task ${t.id} (${t.kind}) failed: ${e.message}`);
     }
   }
+  await log.flush();
   return t.id;
 }
 

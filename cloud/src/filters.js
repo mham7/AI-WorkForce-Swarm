@@ -9,11 +9,19 @@ export const WANTED = {
   freelance: /freelance|contract/i,
 };
 
-export function eligible(j, filter = "", now = Date.now()) {
+/** Why a job is turned away, or "" if it passes. */
+export function rejected(j, filter = "", now = Date.now()) {
   const all = `${j.title} ${j.type} ${j.text}`;
+  if (!/^https:\/\//.test(j.url) || !j.company.trim()) return "no link or company";
+  if (!(j.date >= now - 7 * 86400000)) return "older than 7 days";
+  if (!OPEN.test(j.where.trim())) return "location not open to you";
+  if (!ROLE.test(j.title)) return "not a developer role";
+  if (TOO_SENIOR.test(j.title)) return "too senior";
+  if (UNPAID.test(all)) return "unpaid";
   const wanted = WANTED[filter] ? WANTED[filter].test(all) : !filter || all.toLowerCase().includes(filter);
-  return /^https:\/\//.test(j.url) && Boolean(j.company.trim()) && j.date >= now - 7 * 86400000 &&
-    OPEN.test(j.where.trim()) && ROLE.test(j.title) && !TOO_SENIOR.test(j.title) && !UNPAID.test(all) && wanted;
+  return wanted ? "" : `not "${filter}"`;
 }
+
+export const eligible = (j, filter, now) => !rejected(j, filter, now);
 
 export const jobKey = (j) => `${j.company}|${j.title}`.toLowerCase().replace(/\s+/g, " ");

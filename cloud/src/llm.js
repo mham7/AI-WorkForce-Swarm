@@ -49,6 +49,8 @@ export function parseJson(text) {
   return JSON.parse(text.slice(a, b + 1));
 }
 
+const seconds = (from) => `${((Date.now() - from) / 1000).toFixed(1)} s`;
+
 /** `share` is how much of each daily budget this kind of work may use, so low priority work cannot starve replies. */
 /** One line per call, in the database and in Cloudflare's logs. Never the prompt or the reply. */
 async function record(env, row) {
@@ -57,7 +59,7 @@ async function record(env, row) {
     .bind(Date.now(), row.kind, row.provider, row.ms, row.tokens, row.ok ? 1 : 0, row.error || null).run();
 }
 
-export async function chat(env, { system, user, share = 1, json = false, maxTokens = 1500, kind = "" }) {
+export async function chat(env, { system, user, share = 1, json = false, maxTokens = 1500, kind = "", log }) {
   const messages = [{ role: "system", content: system }, { role: "user", content: redact(user) }];
   const now = Date.now(), day = today(), tried = [];
   const rows = async (sql, ...args) => (await env.DB.prepare(sql).bind(...args).all()).results;
@@ -77,11 +79,13 @@ export async function chat(env, { system, user, share = 1, json = false, maxToke
       if (!r.text.trim()) throw new Error("empty reply");
       const out = json ? parseJson(r.text) : r.text.trim();
       await record(env, { kind, provider: p.name, ms: Date.now() - started, tokens, ok: true });
+      log?.ai(p.name, true, `${setting(env, p, "MODEL") || p.model} answered in ${seconds(started)}, ${tokens} tokens`);
       return out;
     } catch (e) {
       const error = String(e.message).slice(0, 200);
       tried.push(`${p.name}: ${error}`);
       await record(env, { kind, provider: p.name, ms: Date.now() - started, tokens, ok: false, error });
+      log?.ai(p.name, false, `failed after ${seconds(started)}: ${error}`);
       if (e instanceof SyntaxError) continue; // a bad answer, not a broken provider
       await env.DB.prepare("INSERT OR REPLACE INTO cooldowns VALUES(?,?)")
         .bind(p.name, now + (e.status === 429 ? 3600000 : 300000)).run();

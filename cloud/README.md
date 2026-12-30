@@ -7,6 +7,9 @@ Telegram in, three jobs out: find clients, find jobs, research and build small a
 Add one secret to the Worker, `DASHBOARD_PASSWORD` (at least 12 characters), then open the Worker address and log in.
 No Telegram or email is needed.
 
+The page shows what each worker is doing now, what is queued and when it starts, every place it looked (with links and
+counts), which AI answered each step, and what was found. The step log is kept 7 days; its table is created by itself.
+
 ## Set up (once)
 
 1. Make a free account at dash.cloudflare.com and verify the email.
