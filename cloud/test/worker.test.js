@@ -1,6 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import vm from "node:vm";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.js";
 import { command, runNext, add } from "../src/tasks.js";
@@ -194,4 +195,29 @@ test("a daily limit on AI calls holds", async () => {
   env.MAX_AI_CALLS_PER_DAY = "1";
   await chat(env, { system: "s", user: "u" });
   await assert.rejects(chat(env, { system: "s", user: "u" }), /daily limit/);
+});
+
+test("email: needs the secret, runs each mail once, and hands back the replies", async () => {
+  env.EMAIL_SECRET = "es"; env.TELEGRAM_BOT_TOKEN = "";
+  const post = async (body, secret = "es") => {
+    const res = await worker.fetch(new Request("https://w.example/mail", {
+      method: "POST", headers: { authorization: `Bearer ${secret}` }, body: JSON.stringify(body) }), env,
+      { waitUntil: (p) => { pending = p; } });
+    await pending;
+    return res.status === 200 ? res.json() : res.status;
+  };
+  assert.equal(await post({}, "wrong"), 401);
+  const first = await post({ messages: [{ id: "a", text: "status" }] });
+  assert.equal(first.outbox.length, 1);
+  await post({ sent: [first.outbox[0].id] });
+  assert.deepEqual((await post({ messages: [{ id: "a", text: "status" }] })).outbox, []);
+});
+
+test("Gmail script: only the keyword counts, and quoted mail is ignored", () => {
+  const box = vm.createContext({});
+  vm.runInContext(readFileSync(new URL("../gmail/Code.gs", import.meta.url), "utf8"), box);
+  assert.equal(box.command("Hey Workforce, jobs react\n", "x"), "jobs react");
+  assert.equal(box.command("yes 3", "hey workforce"), "yes 3");
+  assert.equal(box.command("thanks\n> hey workforce build x", "Re: note"), null);
+  assert.equal(box.command("Workforce says:\n\ndone\n-- \nstart with: hey workforce", "Workforce: done"), null);
 });

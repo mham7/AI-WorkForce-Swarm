@@ -21,6 +21,18 @@ Optional extras it asks for:
 | `PAGESPEED_KEY` | Website speed in lead research | developers.google.com/speed/docs/insights/v5/get-started |
 | `RESEND_API_KEY` | A copy of results by email, to your own Resend account address | resend.com/api-keys |
 
+## Email instead of Telegram
+
+A small script in your own Gmail forwards only mail you send yourself that starts with `hey workforce`, and emails
+you the replies. No Gmail password leaves Google, and no domain is needed.
+
+1. In the Worker, add the secrets `EMAIL_SECRET` (long random text) and `PUBLIC_URL`, and run `schema.sql` again.
+2. Open script.google.com → New project, and replace the code with `gmail/Code.gs`.
+3. Project Settings → Script properties: add `WORKFORCE_URL` (the Worker address) and `EMAIL_SECRET` (same value).
+4. In the editor choose `install`, press Run, and allow access. It asks for Gmail access because it is your script
+   reading and sending your mail.
+5. Email yourself with the text `hey workforce help`. The reply comes within a few minutes.
+
 ## Free AI keys
 
 Add any you have. It works with none (Workers AI only), and each one adds room. One account per provider.

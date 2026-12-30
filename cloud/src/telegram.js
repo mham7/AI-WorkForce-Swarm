@@ -1,4 +1,8 @@
+/** Every reply goes through here: queued for the Gmail script, and to Telegram if it is set up. */
 export async function send(env, text) {
+  if (env.EMAIL_SECRET)
+    await env.DB.prepare("INSERT INTO outbox(text,created) VALUES(?,?)").bind(String(text).slice(0, 50000), Date.now()).run();
+  if (!env.TELEGRAM_BOT_TOKEN) return;
   // Telegram takes about 4000 characters at a time; split between entries
   const parts = [];
   for (const block of String(text).split("\n\n")) {

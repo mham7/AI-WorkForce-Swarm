@@ -22,3 +22,5 @@ CREATE TABLE IF NOT EXISTS calls(
   ts INTEGER NOT NULL, kind TEXT, provider TEXT NOT NULL, ms INTEGER NOT NULL, tokens INTEGER NOT NULL,
   ok INTEGER NOT NULL, error TEXT);
 CREATE INDEX IF NOT EXISTS calls_ts ON calls(ts);
+-- results waiting for the Gmail script to send
+CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created INTEGER NOT NULL);

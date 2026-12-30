@@ -47,10 +47,35 @@ async function callback(request, env) {
   return new Response("ok");
 }
 
+/** The Gmail script posts your messages here and collects the replies. */
+async function mail(request, env, ctx) {
+  if (!(await same(request.headers.get("authorization"), env.EMAIL_SECRET && `Bearer ${env.EMAIL_SECRET.trim()}`)))
+    return new Response("no", { status: 401 });
+  const { messages = [], sent = [] } = await request.json();
+  if (sent.length)
+    await env.DB.prepare("DELETE FROM outbox WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(sent)).run();
+  let handled = 0;
+  for (const m of messages.slice(0, 10)) {
+    const first = await env.DB.prepare("INSERT OR IGNORE INTO state VALUES(?,?) RETURNING 1 AS ok")
+      .bind(`update:mail:${m.id}`, String(Date.now())).first();
+    if (!first) continue; // the script offers the same mail again for a day
+    await send(env, await command(env, String(m.text || "")));
+    handled++;
+  }
+  if (handled) ctx.waitUntil(runNext(env));
+  const { results } = sent.length ? { results: [] }
+    : await env.DB.prepare("SELECT id,text FROM outbox ORDER BY id LIMIT 10").all();
+  return Response.json({ outbox: results.map((r) => ({
+    id: r.id, subject: `Workforce: ${r.text.split("\n")[0].slice(0, 60)}`,
+    text: `Workforce says:\n\n${r.text}\n\n-- \nTo answer, start your reply with: hey workforce`,
+  })) });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (request.method === "POST" && pathname === "/telegram") return telegram(request, env, ctx);
+    if (request.method === "POST" && pathname === "/mail") return mail(request, env, ctx);
     if (request.method === "POST" && pathname === "/callback") return callback(request, env);
     return dashboard(request, env);
   },
