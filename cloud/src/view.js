@@ -14,7 +14,7 @@ const WORKERS = [
       `${env.PAGESPEED_KEY ? "Google PageSpeed, " : ""}Hacker News and Jobicy for hot leads` },
   { id: "analyst", name: "Researcher", role: "Finds what sells, then has it built", kinds: ["research", "scout"], cmd: "scout", run: "Research and build",
     icon: "M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7 15h10", looks: () => "Hacker News, Y Combinator, TrustMRR and GitHub" },
-  { id: "builder", name: "Builder", role: "Writes, tests and publishes apps", kinds: ["build", "deploy"],
+  { id: "builder", name: "Builder", role: "Writes your apps", kinds: ["build", "deploy"],
     icon: "M8 8l-4 4l4 4M16 8l4 4l-4 4M13 6l-2 12", looks: () => "GitHub Actions" },
   { id: "desk", name: "Assistant", role: "Reads your messages", kinds: ["route"],
     icon: "M4 5h16v11H9l-5 4zM8 9h8M8 12h5", looks: () => "your messages" },

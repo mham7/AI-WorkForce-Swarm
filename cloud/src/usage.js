@@ -69,7 +69,7 @@ export async function usageView(env, now = Date.now()) {
   // for each kind of work, the first model that is ready takes it
   const ready = (p) => !cooling[p.name] && (todays[p.name]?.tokens || 0) < (Number(setting(p, "BUDGET")) || p.budget);
   const short = (p) => `${model(p.name).split("/").at(-1)} (${p.name})`;
-  const routes = `<ul class="routes">${[["jobs", "Scoring jobs"], ["leads", "Writing to clients"], ["route", "Your messages"], ["scout", "Research and ideas"]].map(([kind, label]) => {
+  const routes = `<ul class="routes">${[["jobs", "Scoring jobs"], ["leads", "Writing to clients"], ["route", "Your messages"], ["scout", "Research and ideas"], ["build", "Writing apps"]].map(([kind, label]) => {
     const [next, backup] = chainFor(env, kind).filter(ready);
     return `<li><b>${label}</b><span>${next ? esc(short(next)) : "waiting for a free model"}</span>${backup ? `<small>then ${esc(short(backup))}</small>` : ""}</li>`;
   }).join("")}</ul>`;

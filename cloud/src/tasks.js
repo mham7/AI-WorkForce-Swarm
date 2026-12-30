@@ -9,6 +9,7 @@ import { checkRoute, untrusted } from "./guard.js";
 import { healthText, cleanup } from "./health.js";
 import { loginLink } from "./dashboard.js";
 import { logger } from "./log.js";
+import { buildApp } from "./apps.js";
 
 // priority: lower runs first. share: how much of each daily token budget the work may use.
 export const KINDS = {
@@ -174,6 +175,7 @@ async function build(env, task, { idea, brief }) {
   const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM tasks WHERE kind='build' AND id<>? AND status IN ('building','done','awaiting_approval','failed') AND updated>=?")
     .bind(task.id, midnight).first();
   if (n >= (Number(env.MAX_BUILDS_PER_DAY) || 3)) return { defer: midnight + 86400000, why: "daily build limit reached" };
+  if (env.APPS_TOKEN) return buildApp(env, task, { idea, brief });
   await task.log.step("Asking GitHub to build and test the app");
   await dispatch(env, "build.yml", { task_id: String(task.id), prompt: prompts.build(idea, brief).slice(0, 20000) });
   task.log.source("GitHub Actions", `https://github.com/${env.BUILDER_REPO}/actions`, true, "build started");

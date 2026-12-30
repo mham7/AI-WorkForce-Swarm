@@ -28,6 +28,7 @@ export const BEST_FOR = {
   route: ["groq", "gemini"], // short replies, quickly
   research: ["openrouter", "gemini"], // harder thinking
   scout: ["openrouter", "gemini"],
+  build: ["openrouter", "gemini"], // writing code
 };
 export function chainFor(env, kind) {
   const first = BEST_FOR[kind] || [];

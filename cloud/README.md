@@ -71,6 +71,14 @@ Some free tiers may keep or train on what you send, including your profile and t
 
 ## App builder
 
+**The quick way:** the page writes a small app and puts it in a new private repository of yours. The code is not
+run or tested, and it is not published. Create a fine-grained GitHub token for **all repositories** with
+Administration and Contents: read and write, then:
+
+    npx wrangler secret put APPS_TOKEN
+
+**With tests and publishing** (skip the secret above on the Worker, which takes priority):
+
 1. Create a **private** GitHub repo, and put the contents of `builder/` in it (branch `main`).
 2. In its Settings → Secrets → Actions add: `CALLBACK_SECRET` (same as above), `WORKFORCE_URL`,
    `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_API_TOKEN` ("Edit Cloudflare Workers"

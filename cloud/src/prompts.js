@@ -42,6 +42,16 @@ It must be buildable by one person as a static site plus an optional small Cloud
 Do not copy a named product; serve a narrower audience or a missing piece. Do not invent market sizes or revenue.
 Reply with JSON only: {"idea":"one sentence","brief":"under 200 words: problem, who pays, the signals in the data, smallest version (3 features max)"}`,
 
+  app: (env) => `${who(env)}
+Write the smallest working version of the product in the message, small enough to read in one sitting.
+- A static site in public/ (HTML, CSS, plain JavaScript). An optional Cloudflare Worker in worker.js with no npm packages.
+- No paid services, API keys or secrets. Validate input and escape user text before showing it.
+- Add README.md saying what it does and what is not finished.
+Reply with files only, at most 8, each exactly like this, with whole contents and no other text:
+@@FILE public/index.html
+...
+@@END`,
+
   build: (idea, brief) => `Build the smallest working version of this product.
 Idea: ${idea}
 Brief:

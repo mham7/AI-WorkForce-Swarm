@@ -81,6 +81,27 @@ test("Novo keeps a log of the orders you give her", async () => {
   assert.match(page, /<b>pause<\/b>/);
 });
 
+test("with APPS_TOKEN a build becomes a new private repository", async () => {
+  env.APPS_TOKEN = "t";
+  reply = "@@FILE public/index.html\n<h1>hi</h1>\n@@END\n@@FILE .github/workflows/x.yml\nrun: evil\n@@END\n@@FILE ../up.js\nx\n@@END";
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const path = String(url).replace("https://api.github.com/", "");
+    if (path === String(url)) return new Response("{}");
+    calls.push([init.method, path, init.body && JSON.parse(init.body)]);
+    return Response.json({ full_name: "me/x", default_branch: "main", html_url: "https://github.com/me/x", sha: "s", object: { sha: "h" } });
+  };
+  await add(env, "build", { idea: "Invoice reminders", brief: "send reminders" });
+  await runNext(env);
+  const [t] = await tasks();
+  assert.equal(t.status, "done", t.result);
+  assert.match(t.result, /github\.com\/me\/x/);
+  assert.equal(calls[0][2].private, true);
+  assert.equal(calls[0][2].name, `invoice-reminders-${t.id}`);
+  assert.deepEqual(calls[2][2].tree.map((f) => f.path), ["public/index.html", "README.md"]);
+  assert.equal(calls.length, 5);
+});
+
 test("clients run before jobs", async () => {
   await add(env, "jobs", { source: "remotive" });
   await add(env, "route", { text: "x" });
