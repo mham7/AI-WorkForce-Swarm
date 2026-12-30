@@ -1,7 +1,7 @@
 // The control page. Log in with DASHBOARD_PASSWORD (or a one-time link, if email or Telegram is set up).
 import { healthData } from "./health.js";
 import { statusView, ago } from "./view.js";
-import { LOGO, ZARA } from "./brand.js";
+import { LOGO, NOVO } from "./brand.js";
 import { logger, withEvents } from "./log.js";
 import { usageView } from "./usage.js";
 import { CATEGORIES, category } from "./filters.js";
@@ -113,7 +113,7 @@ export async function dashboard(request, env, run) {
     said = String(form.get("cmd") || form.get("text") || "").trim();
     if (said) {
       answer = await run(said);
-      const log = logger(env, 0, "zara");
+      const log = logger(env, 0, "novo");
       log.order(said, answer);
       await log.flush();
     }
@@ -128,7 +128,7 @@ export async function dashboard(request, env, run) {
   const orders = await withEvents(env, () => q("SELECT ts,name,text FROM events WHERE type='order' ORDER BY id DESC LIMIT 8"));
   const orderLog = `<details class="orders"${said ? " open" : ""}><summary>Order log (${orders.length})</summary>` + (orders.length
     ? `<ol>${orders.map((o) => `<li><time>${ago(o.ts, Date.now())}</time><b>${esc(o.name)}</b><span>${esc(o.text)}</span></li>`).join("")}</ol>`
-    : `<p class="empty">Orders you give Zara are kept here for a week.</p>`) + "</details>";
+    : `<p class="empty">Orders you give Novo are kept here for a week.</p>`) + "</details>";
 
   const rows = (project) => env.DB.prepare("SELECT url,title,company,location,salary,posted,score,why,message FROM jobs " +
     `WHERE company ${project ? "" : "NOT "}LIKE ? AND posted>? AND (score IS NULL OR score>=40) ORDER BY COALESCE(score,55) DESC, posted DESC LIMIT 60`)
@@ -143,19 +143,19 @@ export async function dashboard(request, env, run) {
   const stage = (href, value, label) => `<a href="#${href}"><b>${value}</b><span>${label}</span></a>`;
   const state = h.paused ? "Paused" : busy ? "Agents working" : "Agents standing by";
   const form = (cmd, label) => `<form method="post" action="/">${hidden}${button(cmd, label)}</form>`;
-  const nav = [["top", "Zara"], ["agents", "Agents"], ["jobs", "Jobs"], ["projects", "Projects"], ["clients", "Clients"], ["usage", "Usage"], ["activity", "Activity"], ["system", "System"]];
+  const nav = [["top", "Novo"], ["agents", "Agents"], ["jobs", "Jobs"], ["projects", "Projects"], ["clients", "Clients"], ["usage", "Usage"], ["activity", "Activity"], ["system", "System"]];
 
   return page(`<aside><div class="brand">${LOGO}<span>Hammad's AI Workforce</span></div><p class="state ${h.paused ? "off" : busy ? "busy" : "on"}">${state}</p>
 <nav>${nav.map(([id, label]) => `<a href="#${id}">${label}</a>`).join("")}</nav></aside>
 <main id="top">
 <div class="hero"><div><p class="eyebrow">AI workforce control</p><h1>Your agents,<br>on the job<i>.</i></h1>
-<section class="command"><div class="who">${ZARA}<div><h3>Zara</h3><span>Runs your agents and takes your orders</span></div></div>
+<section class="command"><div class="who">${NOVO}<div><h3>Novo</h3><span>Runs your agents and takes your orders</span></div></div>
 <div class="bubble">${answer ? `<span class="dim">You asked: ${esc(said)}</span><br>${linked(answer)}`
     : h.paused ? "Everything is paused. Say resume when you want us back."
     : `${view.working} working now, ${view.queued} in line. I have ${n.jobs} jobs, ${n.projects} client projects and ${n.leads} ${n.leads === 1 ? "lead" : "leads"} ready. What next?`}</div>
-<form method="post" action="/">${hidden}<label for="order">Tell Zara what to do</label>
+<form method="post" action="/">${hidden}<label for="order">Tell Novo what to do</label>
 <textarea id="order" name="text" rows="2" placeholder="leads dentists in Dubai, jobs ai, or build an invoice reminder app"></textarea>
-<button class="go">Send to Zara</button></form>${orderLog}</section></div>${view.rack}</div>
+<button class="go">Send to Novo</button></form>${orderLog}</section></div>${view.rack}</div>
 <form class="quick" method="post" action="/">${hidden}${button("run all", "Run everything", "go")}${button("jobs", "Find jobs and projects")}${button("scout", "Research and build")}${button("leads hot", "Hot leads")}${button("leads security", "Security clients")}${button("leads crm", "CRM clients")}${button("drafts", "Show drafts")}${button("check", "Check keys")}${button("health", "Health")}${button(h.paused ? "resume" : "pause", h.paused ? "Resume" : "Pause")}<a href="/">Refresh</a></form>
 <div class="pipeline">${stage("activity", view.scanned, "scanned today")}${stage("jobs", n.jobs, "jobs listed")}${stage("jobs", counts.scored, "scored by AI")}${stage("jobs", counts.strong, "strong matches")}${stage("projects", n.projects, "client projects")}${stage("clients", n.leads, "leads")}${stage("clients", n.contacted, "contacted")}</div>
 ${usage.top}
