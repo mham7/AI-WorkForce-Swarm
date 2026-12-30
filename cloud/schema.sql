@@ -1,0 +1,24 @@
+CREATE TABLE IF NOT EXISTS tasks(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, input TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued', priority INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+  run_after INTEGER NOT NULL DEFAULT 0, lease_until INTEGER NOT NULL DEFAULT 0,
+  result TEXT, created INTEGER NOT NULL, updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS usage(
+  day TEXT NOT NULL, provider TEXT NOT NULL, tokens INTEGER NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(day, provider));
+CREATE TABLE IF NOT EXISTS cooldowns(provider TEXT PRIMARY KEY, until INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS jobs(
+  url TEXT PRIMARY KEY, key TEXT, title TEXT, company TEXT, posted INTEGER, salary TEXT, location TEXT,
+  score INTEGER, why TEXT, missing TEXT, message TEXT, created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS jobs_key ON jobs(key);
+CREATE TABLE IF NOT EXISTS leads(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE, name TEXT, industry TEXT, city TEXT, website TEXT,
+  contact TEXT, grade TEXT, score INTEGER, problem TEXT, service TEXT, value TEXT, source TEXT, drafts TEXT,
+  contacted INTEGER, followed INTEGER, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS logins(hash TEXT PRIMARY KEY, kind TEXT NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY, value TEXT);
+-- one row per AI call, kept 14 days
+CREATE TABLE IF NOT EXISTS calls(
+  ts INTEGER NOT NULL, kind TEXT, provider TEXT NOT NULL, ms INTEGER NOT NULL, tokens INTEGER NOT NULL,
+  ok INTEGER NOT NULL, error TEXT);
+CREATE INDEX IF NOT EXISTS calls_ts ON calls(ts);

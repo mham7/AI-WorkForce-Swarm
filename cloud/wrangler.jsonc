@@ -1,0 +1,20 @@
+{
+	"name": "workforce",
+	"main": "src/index.js",
+	"compatibility_date": "2026-12-01",
+	"ai": { "binding": "AI" },
+	"d1_databases": [
+		{ "binding": "DB", "database_name": "workforce", "database_id": "PASTE-ID-FROM-wrangler-d1-create" }
+	],
+	"triggers": { "crons": ["* * * * *"] },
+	"observability": { "enabled": true },
+	// Not secrets. Keys and tokens are added with `npx wrangler secret put NAME`.
+	"vars": {
+		"DAILY_HOUR_UTC": "4",
+		"DAILY_LEADS": "auto",
+		// company career pages to watch: greenhouse:name, lever:name, ashby:name
+		"COMPANIES": "greenhouse:gitlab,ashby:supabase",
+		"MAX_BUILDS_PER_DAY": "3",
+		"MAX_AI_CALLS_PER_DAY": "500"
+	}
+}

@@ -1,4 +1,5 @@
 """software.build: OpenCode writes the code, we run the test/build command, it fixes failures.
+If no cloud model works (no key, bad key, rate limited, no OpenCode), the local model writes it.
 
 payload: {"prompt": "...", "workspace": "name", "test_cmd": "...", "rounds": 4}
 """
@@ -11,7 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .. import brain, providers
+from .. import brain, llm, providers
 from ..tasks import Deferred
 
 # The agent's shell is deny-by-default. This limits mistakes; it is NOT a sandbox, because
@@ -30,6 +31,8 @@ PERMISSIONS = {
 }
 PROMPT = "Read TASK.md in the current directory and complete the task it describes."
 TRUSTED_SOURCES = {"cli", "gui"}  # both need access to this PC
+LOCAL_PROMPT = ('You write code. Reply with JSON only: {"files": [{"path": "relative/path", '
+                '"content": "the complete file"}]}. Give every file you create or change, in full.')
 
 
 def workspace_for(payload, task_id):
@@ -75,14 +78,11 @@ def kill_tree(p):
 
 
 def run_agent(ctx, ws, instructions):
-    """One agent turn on the first model that is not rate limited."""
+    """One coding turn: free cloud models first, the local model when none of them works."""
     exe = shutil.which("opencode")
-    if not exe:
-        raise RuntimeError("opencode is not installed (npm i -g opencode-ai)")
-    models = providers.configured_models()
-    if not models:
-        raise RuntimeError("no coding model: set GEMINI_API_KEY, OPENROUTER_API_KEY or GROQ_API_KEY")
-    (ws / "TASK.md").write_text(instructions, encoding="utf-8")
+    models = providers.configured_models() if exe else []
+    if models:
+        (ws / "TASK.md").write_text(instructions, encoding="utf-8")
     for model in providers.available(ctx.conn, models):
         env = providers.child_env(model)
         env["OPENCODE_CONFIG_CONTENT"] = json.dumps(PERMISSIONS)
@@ -95,7 +95,59 @@ def run_agent(ctx, ws, instructions):
         ctx.log(f"{model} failed (exit {code})", "warn", output=output[-1500:])
         limited = providers.RATE_LIMIT.search(output[-3000:])
         providers.cool_down(ctx.conn, model, providers.COOLDOWN_S if limited else 300)
-    raise Deferred(1800, "all coding models are rate limited or failing; see `show` for details")
+    return run_local(ctx, ws, instructions)
+
+
+def existing_code(ws, limit=6000):
+    """The files already in the workspace, so the local model can fix them."""
+    out = ""
+    for f in sorted(ws.rglob("*")):
+        parts = f.relative_to(ws).parts
+        if (len(out) >= limit or not f.is_file() or f.name == "TASK.md"
+                or any(x.startswith(".") or x in ("node_modules", "__pycache__", "bin", "obj")
+                       for x in parts)):
+            continue
+        try:
+            out += f"\n--- {'/'.join(parts)}\n{f.read_text(encoding='utf-8')}"
+        except (UnicodeDecodeError, OSError):
+            pass
+    return out[:limit]
+
+
+def safe_target(ws, path):
+    """Where the local model may write: inside the workspace and nowhere under .git."""
+    target = (ws / path).resolve()
+    if (":" in path or ws not in target.parents
+            or any(x.lower().startswith(".git") for x in target.relative_to(ws).parts)):
+        raise ValueError(f"unsafe file path: {path!r}")
+    return target
+
+
+def run_local(ctx, ws, instructions):
+    """The local model returns whole files. It cannot run commands or install anything."""
+    model = llm.model_for("code")
+    ctx.log(f"coding with the local model {model} (no cloud model worked); this is slow", "warn")
+    if code := existing_code(ws):
+        instructions += f"\n\nFiles now in the project:{code}"
+
+    def validate(d):
+        assert d["files"], "no files"
+        for f in d["files"]:
+            assert isinstance(f["content"], str), "content must be text"
+            safe_target(ws, f["path"])
+
+    try:
+        d = llm.json_chat([{"role": "system", "content": LOCAL_PROMPT},
+                           {"role": "user", "content": instructions}], validate,
+                          model=model, num_ctx=8192, timeout=900, retries=1)
+    except llm.LLMError as e:
+        raise Deferred(1800, f"no cloud model worked and the local model did not answer: {e}")
+    ctx.checkpoint("running", {})  # a pause or cancel during the wait stops us writing
+    for f in d["files"]:
+        target = safe_target(ws, f["path"])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(f["content"], encoding="utf-8")
+    return f"ollama/{model}"
 
 
 def software_build(ctx):

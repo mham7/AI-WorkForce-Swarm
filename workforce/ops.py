@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import mail, providers
+from . import mail, providers, telegram
 from .handlers import HANDLERS
 from .worker import process_one
 
@@ -58,6 +58,12 @@ def serve(conn, db_path, poll_s=5, mail_every=60):
                 mail.send_reports(conn)
             except (OSError, imaplib.IMAP4.error, smtplib.SMTPException) as e:
                 print(f"mail check failed: {e}", file=sys.stderr)
+        if telegram.token():
+            try:
+                telegram.fetch_commands(conn)
+                telegram.send_reports(conn)
+            except OSError as e:
+                print(f"telegram check failed: {e}", file=sys.stderr)
         if process_one(conn, HANDLERS, f"worker-{os.getpid()}") is None:
             time.sleep(poll_s)
         else:
@@ -72,5 +78,6 @@ def doctor():
         "cloud keys set (not checked online)": bool(providers.configured_models()),
         "Gmail address + app password": bool(mail.credentials()),
         "authorized senders": bool(mail.allowlist()),
+        "Telegram bot token + chat id": bool(telegram.token() and telegram.chat_id()),
     }
     return "\n".join(f"{'ok     ' if v else 'MISSING'} {k}" for k, v in checks.items())

@@ -1,0 +1,93 @@
+# Workforce on Cloudflare
+
+Telegram in, three jobs out: find clients, find jobs, research and build small apps. No local model, no PC needed.
+
+## Set up (once)
+
+1. Make a free account at dash.cloudflare.com and verify the email.
+2. In Telegram, send `/newbot` to @BotFather and keep the token.
+3. In PowerShell, in this `cloud` folder (needs Node.js):
+
+       powershell -ExecutionPolicy Bypass -File .\setup.ps1
+
+It logs you in to Cloudflare, creates the database, deploys, connects your bot and asks for any keys (Enter skips).
+Run it again to change them. If the first deploy asks you to pick a `workers.dev` name, choose any.
+Your profile is read from `cloud/profile.md`, which is kept out of git.
+
+Optional extras it asks for:
+
+| Key | Gives you | Get it at |
+|---|---|---|
+| `PAGESPEED_KEY` | Website speed in lead research | developers.google.com/speed/docs/insights/v5/get-started |
+| `RESEND_API_KEY` | A copy of results by email, to your own Resend account address | resend.com/api-keys |
+
+## Free AI keys
+
+Add any you have. It works with none (Workers AI only), and each one adds room. One account per provider.
+
+| Secret | Get it at |
+|---|---|
+| `GROQ_API_KEY` | console.groq.com/keys |
+| `GEMINI_API_KEY` | aistudio.google.com/apikey |
+| `OPENROUTER_API_KEY` | openrouter.ai/keys |
+| `CEREBRAS_API_KEY` (may be trial credit only) | cloud.cerebras.ai |
+| `SAMBANOVA_API_KEY` | cloud.sambanova.ai |
+| `NVIDIA_API_KEY` | build.nvidia.com |
+| `MISTRAL_API_KEY` | console.mistral.ai |
+| `COHERE_API_KEY` (small trial limit) | dashboard.cohere.com/api-keys |
+
+Then send `check` to the bot: it says which keys work. Free terms and model names change; override a model with a
+`<NAME>_MODEL` variable and our daily token cap with `<NAME>_BUDGET`. Do not enable billing if you want it free.
+Some free tiers may keep or train on what you send, including your profile and the businesses you look up.
+
+## App builder
+
+1. Create a **private** GitHub repo, and put the contents of `builder/` in it (branch `main`).
+2. In its Settings → Secrets → Actions add: `CALLBACK_SECRET` (same as above), `WORKFORCE_URL`,
+   `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_API_TOKEN` ("Edit Cloudflare Workers"
+   template) and `CLOUDFLARE_ACCOUNT_ID`.
+3. Create a fine-grained GitHub token limited to that repo, with Actions: read and write. Then:
+
+       npx wrangler secret put GITHUB_TOKEN
+       npx wrangler secret put BUILDER_REPO     # yourname/yourrepo
+
+The coding agent can see the model keys while it runs code it wrote, so use free keys with no billing attached.
+
+## Guardrails
+
+- Only your chat is obeyed. Builds and deploys each wait for your `yes`. Outreach is never sent for you.
+- Scraped text cannot pose as instructions; emails, phone numbers and keys are removed before text reaches a model.
+- Links and addresses a model adds to a message are removed unless your profile contains them. Drafts with
+  claims such as percentages or "guarantee" are flagged. These are pattern checks: read drafts before sending.
+- `pause` stops all work. `MAX_AI_CALLS_PER_DAY` and `MAX_BUILDS_PER_DAY` cap use.
+
+## Observability
+
+- `health`: calls, failures, speed and recent errors per provider. `status`, `tokens`, and the dashboard.
+- Each AI call is logged (never its text) in the database for 14 days and in Cloudflare → Workers → Logs.
+  Live: `npx wrangler tail`.
+
+## Evals and tests
+
+- `node --test`: offline, also run by GitHub on every push.
+- `node evals/run.js`: real models, using keys set in your shell. Run it before and after changing a prompt.
+  It exits with an error if a case that passed before now fails.
+
+## Restoring the database
+
+Cloudflare keeps point-in-time history (7 days on the free plan):
+
+    npx wrangler d1 time-travel restore workforce --timestamp=2026-12-30T12:00:00Z
+
+After changing `schema.sql`, run `setup.ps1` again; it only adds what is missing.
+
+## Limits
+
+- Outreach is drafted, never sent. After you send one, tell the bot `contacted <number>`.
+- Job boards: Remotive, Jobicy, Himalayas, Remote OK and We Work Remotely. LinkedIn, Indeed, Upwork, Wellfound,
+  Arc, Dice, Bayt, Workable and Reddit are not searched: they need a login or do not allow automated reading.
+- Jobs must be posted in the last 7 days and open worldwide, to Asia, or not say where. Everything else is dropped.
+- HOT leads are companies saying in Hacker News "Who is hiring?" that they take contractors. WARM leads have at
+  least two things seen on their home page. No page speed, funding, hiring or decision maker research.
+- Results come to Telegram only. One task runs per minute, plus one right after you send a message.
+- Daily searches run after `DAILY_HOUR_UTC`. `DAILY_LEADS` is `auto`, empty, or e.g. `dentists in Dubai`.

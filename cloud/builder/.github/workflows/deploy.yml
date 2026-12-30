@@ -1,0 +1,42 @@
+name: deploy
+on:
+  workflow_dispatch:
+    inputs:
+      task_id: { required: true }
+      build_id: { required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ID: ${{ inputs.task_id }}
+      BUILD: ${{ inputs.build_id }}
+    steps:
+      - run: '[[ "$ID" =~ ^[0-9]+$ && "$BUILD" =~ ^[0-9]+$ ]]'
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Deploy
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # our own config, so generated code cannot choose its name or bind to your data
+          config="{\"name\":\"app-$BUILD\",\"compatibility_date\":\"2026-12-01\",\"assets\":{\"directory\":\"apps/$BUILD/public\"}"
+          [ -f "apps/$BUILD/worker.js" ] && config="$config,\"main\":\"apps/$BUILD/worker.js\""
+          echo "$config}" > wrangler.jsonc
+          npx -y wrangler@4 deploy --config wrangler.jsonc | tee out.txt
+          echo "url=$(grep -o 'https://[^ ]*workers.dev' out.txt | head -1)" >> "$GITHUB_OUTPUT"
+      - if: always()
+        env:
+          OK: ${{ steps.deploy.outcome == 'success' }}
+          SECRET: ${{ secrets.CALLBACK_SECRET }}
+          URL: ${{ secrets.WORKFORCE_URL }}
+          LINK: ${{ steps.deploy.outputs.url }}
+        run: |
+          curl -sf "${URL%/}/callback" -H "authorization: Bearer $SECRET" -H 'content-type: application/json' \
+            -d "{\"task_id\":\"$ID\",\"ok\":$OK,\"url\":\"$LINK\"}"

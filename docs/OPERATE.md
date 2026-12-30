@@ -50,3 +50,13 @@ Save `send.json`, add it, then approve it. Nothing is sent without the approval.
 ## Backups
 `data/backups/` keeps the last 7 days. To restore, stop the worker and copy one over
 `data/workforce.db` (delete the `-wal` and `-shm` files).
+
+## Telegram
+
+1. In Telegram, open @BotFather, send `/newbot` and follow the steps. It gives you a bot token.
+2. Add `TELEGRAM_BOT_TOKEN=...` to `.env` and start the app.
+3. Send your new bot any message. It replies with your chat id.
+4. Add `TELEGRAM_CHAT_ID=...` to `.env` and restart.
+
+Only that chat is obeyed. Reply YES or NO to an approval request. Messages and results pass
+through Telegram's servers, and replies wait while a long task is running.

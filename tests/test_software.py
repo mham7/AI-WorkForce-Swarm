@@ -1,7 +1,7 @@
 import os, sys, tempfile, unittest
 from unittest import mock
 
-from workforce import providers, tasks
+from workforce import llm, providers, tasks
 from workforce.db import connect
 from workforce.handlers import HANDLERS, software
 from workforce.worker import process_one
@@ -35,6 +35,8 @@ class BuildTests(unittest.TestCase):
         w = mock.patch.object(software.shutil, "which", return_value="opencode")
         w.start(); self.addCleanup(w.stop)
         self.models = []
+        self.local = mock.patch.object(llm, "chat", side_effect=llm.LLMError("ollama is off"))
+        self.chat = self.local.start(); self.addCleanup(self.local.stop)
 
     def run_task(self, agent, source="cli", **payload):
         real = software.run_process
@@ -67,6 +69,22 @@ class BuildTests(unittest.TestCase):
     def test_all_limited_defers_without_burning_attempt(self):
         t = self.run_task(lambda m, ws: (1, "quota exceeded"))
         self.assertEqual((t["status"], t["attempts"]), ("queued", 0))
+
+    def test_local_model_writes_code_when_cloud_fails(self):
+        self.chat.side_effect = None
+        self.chat.return_value = '{"files": [{"path": "src/main.py", "content": "print(1)"}]}'
+        t = self.run_task(lambda m, ws: (1, "API key not valid"),
+                          test_cmd=f'"{sys.executable}" src/main.py')
+        self.assertEqual(t["status"], "done", t["last_error"])
+        self.assertEqual(t["result"]["model"], "ollama/qwen2.5:3b")
+
+    def test_local_model_cannot_write_outside_workspace(self):
+        self.chat.side_effect = None
+        for path in ("../x.py", "C:/x.py", ".git/hooks/pre-commit"):
+            self.chat.return_value = '{"files": [{"path": "%s", "content": "x"}]}' % path
+            t = self.run_task(lambda m, ws: (1, "no"))
+            self.assertEqual(t["status"], "queued", path)
+            self.assertIn("unsafe file path", t["last_error"] or "")
 
     def test_outside_source_needs_approval(self):
         t = self.run_task(lambda m, ws: (0, ""), source="email")

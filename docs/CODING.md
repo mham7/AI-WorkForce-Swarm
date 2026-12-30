@@ -33,3 +33,9 @@ The agent's shell is deny-by-default and its file tools stay in the workspace. T
 sandbox**: allowed commands (python, node, npm, dotnet) and `test_cmd` run as your user and can
 touch any file. Scripts they run can also see the one API key in use. Coding tasks created by
 anything other than the CLI wait for your approval.
+
+## When the cloud models fail
+
+No key, a bad key, a rate limit or no OpenCode: the local model (`WORKFORCE_MODEL_CODE`, default
+`qwen2.5:3b`) writes the files itself. It cannot run commands or install packages, and it is only
+reliable for small programs. The task log says which model was used.
