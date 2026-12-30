@@ -21,6 +21,20 @@ export const today = () => new Date().toISOString().slice(0, 10);
 const setting = (env, p, what) => env[`${p.name.toUpperCase()}_${what}`];
 export const available = (env) => PROVIDERS.filter((p) => (p.key ? env[p.key] : env.AI));
 
+// Who goes first for each kind of work; everyone else follows in the order above.
+export const BEST_FOR = {
+  jobs: ["groq", "gemini"], // many listings: fast, with the biggest allowances
+  leads: ["gemini", "openrouter"], // writing to people
+  route: ["groq", "gemini"], // short replies, quickly
+  research: ["openrouter", "gemini"], // harder thinking
+  scout: ["openrouter", "gemini"],
+};
+export function chainFor(env, kind) {
+  const first = BEST_FOR[kind] || [];
+  const rank = (p) => (first.indexOf(p.name) + 1) || first.length + 1;
+  return available(env).sort((a, b) => rank(a) - rank(b)); // ties keep the strongest-first order
+}
+
 export async function call(env, p, messages, maxTokens = 1500) {
   const model = setting(env, p, "MODEL") || p.model;
   if (!p.key) {
@@ -68,7 +82,7 @@ export async function chat(env, { system, user, share = 1, json = false, maxToke
   const used = Object.fromEntries((await rows("SELECT provider,tokens,calls FROM usage WHERE day=?", day)).map((r) => [r.provider, r]));
   const calls = Object.values(used).filter((r) => r.provider !== "tavily").reduce((n, r) => n + r.calls, 0);
   if (calls >= (Number(env.MAX_AI_CALLS_PER_DAY) || 500)) throw new NoBudget("daily limit on AI calls reached");
-  for (const p of available(env)) {
+  for (const p of chainFor(env, kind)) {
     if (cool[p.name] > now || (used[p.name]?.tokens || 0) >= (Number(setting(env, p, "BUDGET")) || p.budget) * share) continue;
     const started = Date.now();
     let tokens = 0;

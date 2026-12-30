@@ -30,7 +30,7 @@ jobs:
         run: |
           mkdir app && cd app
           printf '%s\n' "$PROMPT" > TASK.md
-          for model in google/gemini-flash-latest openrouter/z-ai/glm-5.3:free groq/openai/gpt-oss-120b; do
+          for model in openrouter/z-ai/glm-5.3:free google/gemini-flash-latest groq/openai/gpt-oss-120b; do
             opencode run --model "$model" "Read TASK.md in the current directory and complete it." || continue
             [ -f package.json ] && npm test && exit 0
           done

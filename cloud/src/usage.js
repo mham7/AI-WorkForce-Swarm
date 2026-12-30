@@ -1,5 +1,5 @@
 // Limits left, which models do the work, and every AI call.
-import { PROVIDERS, today } from "./llm.js";
+import { PROVIDERS, chainFor, today } from "./llm.js";
 import { esc } from "./html.js";
 
 const num = (n) => Math.round(n).toLocaleString("en-US");
@@ -66,13 +66,15 @@ export async function usageView(env, now = Date.now()) {
     const value = usage.filter((r) => r.day === day && r.provider !== "tavily").reduce((n, r) => n + r.tokens, 0);
     return { label: day.slice(5), value, tip: `${day}: ${num(value)} tokens` };
   });
-  // the order they are tried in; the first that is ready does the next job
+  // for each kind of work, the first model that is ready takes it
   const ready = (p) => !cooling[p.name] && (todays[p.name]?.tokens || 0) < (Number(setting(p, "BUDGET")) || p.budget);
-  const next = on.find(ready);
-  const chain = `<div class="chain" aria-label="AI models in the order they are used">${on.map((p, i) =>
-    `<span class="${p === next ? "live" : ready(p) ? "" : "out"}"><b>${i + 1}. ${esc(model(p.name).split("/").at(-1))}</b><small>${esc(p.name)}, ${p === next ? "up next" : ready(p) ? "backup" : "resting"}</small></span>`).join("")}</div>`;
+  const short = (p) => `${model(p.name).split("/").at(-1)} (${p.name})`;
+  const routes = `<ul class="routes">${[["jobs", "Scoring jobs"], ["leads", "Writing to clients"], ["route", "Your messages"], ["scout", "Research and ideas"]].map(([kind, label]) => {
+    const [next, backup] = chainFor(env, kind).filter(ready);
+    return `<li><b>${label}</b><span>${next ? esc(short(next)) : "waiting for a free model"}</span>${backup ? `<small>then ${esc(short(backup))}</small>` : ""}</li>`;
+  }).join("")}</ul>`;
 
-  const top = `<div class="split even"><div class="card"><h3>AI model chain</h3>${chain}</div>` +
+  const top = `<div class="split even"><div class="card"><h3>Which model does what</h3>${routes}</div>` +
     `<div class="card"><h3>Agent activity, last 24 hours</h3>${columns(hours, ", red failed")}</div></div>`;
 
   return { top, section: `<section id="usage"><h2>Limits and usage</h2>

@@ -5,7 +5,7 @@ import vm from "node:vm";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.js";
 import { command, runNext, add } from "../src/tasks.js";
-import { chat, NoBudget } from "../src/llm.js";
+import { chat, chainFor, NoBudget } from "../src/llm.js";
 import { eligible } from "../src/filters.js";
 import * as guard from "../src/guard.js";
 import { upcoming } from "../src/view.js";
@@ -59,6 +59,14 @@ test("only the owner, with the webhook secret, is obeyed", async () => {
   await hook("hello there", { update: 2 });
   assert.equal((await tasks()).length, 1);
   assert.ok(sent.includes("hello"));
+});
+
+test("each kind of work starts with the model suited to it", () => {
+  Object.assign(env, { GROQ_API_KEY: "k", GEMINI_API_KEY: "k", OPENROUTER_API_KEY: "k" });
+  const names = (kind) => chainFor(env, kind).map((p) => p.name);
+  assert.deepEqual(names("jobs"), ["groq", "gemini", "openrouter", "workers"]);
+  assert.deepEqual(names("scout"), ["openrouter", "gemini", "groq", "workers"]);
+  assert.deepEqual(names(""), ["openrouter", "gemini", "groq", "workers"]);
 });
 
 test("clients run before jobs", async () => {
