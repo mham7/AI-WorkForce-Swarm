@@ -4,7 +4,7 @@
 	"compatibility_date": "2026-12-01",
 	"ai": { "binding": "AI" },
 	"d1_databases": [
-		{ "binding": "DB", "database_name": "workforce", "database_id": "PASTE-ID-FROM-wrangler-d1-create" }
+		{ "binding": "DB", "database_name": "workforce", "database_id": "1e24c565-97cd-4f56-8743-c2af460ba165" }
 	],
 	"triggers": { "crons": ["* * * * *"] },
 	"observability": { "enabled": true },
