@@ -23,6 +23,7 @@ export async function healthText(env) {
 /** Runs once a day so the free database stays small. */
 export async function cleanup(env, now = Date.now()) {
   const day = 86400000;
+  await env.DB.prepare("DELETE FROM state WHERE key LIKE 'fail:%'").run();
   await env.DB.prepare("DELETE FROM calls WHERE ts<?").bind(now - 14 * day).run();
   await env.DB.prepare("DELETE FROM tasks WHERE updated<? AND status IN ('done','failed','rejected')").bind(now - 90 * day).run();
   await env.DB.prepare("DELETE FROM state WHERE key LIKE 'update:%' AND CAST(value AS INTEGER)<?").bind(now - 2 * day).run();

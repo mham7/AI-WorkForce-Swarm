@@ -2,6 +2,11 @@
 
 Telegram in, three jobs out: find clients, find jobs, research and build small apps. No local model, no PC needed.
 
+## Just use the web page
+
+Add one secret to the Worker, `DASHBOARD_PASSWORD` (at least 12 characters), then open the Worker address and log in.
+No Telegram or email is needed.
+
 ## Set up (once)
 
 1. Make a free account at dash.cloudflare.com and verify the email.

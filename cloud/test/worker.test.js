@@ -246,3 +246,21 @@ test("the config at the top of the repo matches the one in cloud/", () => {
   const top = load("../../wrangler.jsonc"), inner = load("../wrangler.jsonc");
   assert.deepEqual(top, { ...inner, main: "cloud/src/index.js" });
 });
+
+test("password login: wrong is refused and limited, right one works and shows the controls", async () => {
+  env.DASHBOARD_PASSWORD = "correct-horse-battery";
+  const get = (init) => worker.fetch(new Request("https://w.example/", init), env, {});
+  const login = (password) => worker.fetch(new Request("https://w.example/login", {
+    method: "POST", body: new URLSearchParams({ password }) }), env, {});
+  assert.equal((await get()).status, 401);
+  for (let i = 0; i < 10; i++) assert.equal((await login("nope")).status, 403);
+  assert.equal((await login("correct-horse-battery")).status, 429);
+  await env.DB.prepare("DELETE FROM state").run();
+  const res = await login("correct-horse-battery");
+  assert.equal(res.status, 303);
+  await add(env, "route", { text: "x" });
+  await env.DB.prepare("UPDATE tasks SET status='awaiting_approval', result='<img> https://ok.example/a'").run();
+  const html = await (await get({ headers: { cookie: res.headers.get("set-cookie").split(";")[0] } })).text();
+  assert.match(html, /Approve/);
+  assert.match(html, /&#60;img&#62; <a href="https:\/\/ok\.example\/a"/);
+});
