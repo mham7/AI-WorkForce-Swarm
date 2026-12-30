@@ -240,3 +240,9 @@ test("the web page takes commands only from a logged in form, and follow-ups car
   await pending;
   assert.match(seen[1], /last thing you sent them:\nhello[\s\S]*tell me more/);
 });
+
+test("the config at the top of the repo matches the one in cloud/", () => {
+  const load = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, ""));
+  const top = load("../../wrangler.jsonc"), inner = load("../wrangler.jsonc");
+  assert.deepEqual(top, { ...inner, main: "cloud/src/index.js" });
+});
