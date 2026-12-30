@@ -1,11 +1,11 @@
-// The logo and Vera, the orchestrator who takes your orders. Original drawings, inline so nothing is fetched.
+// The logo and Zara, the orchestrator who takes your orders. Original drawings, inline so nothing is fetched.
 
 export const LOGO = `<svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
 <rect width="32" height="32" rx="8" fill="#fff8ee"/>
 <path fill="none" d="M7 10l5 13 4-9 4 9 5-13" stroke="#141311" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="25" cy="24" r="3" fill="#ff7035"/></svg>`;
 
-export const VERA = `<svg class="vera" viewBox="0 0 120 120" role="img" aria-label="Vera, a woman with glasses and a headset">
+export const ZARA = `<svg class="zara" viewBox="0 0 120 120" role="img" aria-label="Zara, a woman with glasses and a headset">
 <circle cx="60" cy="60" r="59" fill="#2b211b"/>
 <path d="M26 66C22 30 40 14 60 14s39 16 34 52l2 26H24z" fill="#3b2418"/>
 <path d="M22 120c3-22 18-30 38-30s35 8 38 30z" fill="#ff7035"/>

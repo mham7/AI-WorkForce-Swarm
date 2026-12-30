@@ -69,7 +69,7 @@ test("each kind of work starts with the model suited to it", () => {
   assert.deepEqual(names(""), ["openrouter", "gemini", "groq", "workers"]);
 });
 
-test("Vera keeps a log of the orders you give her", async () => {
+test("Zara keeps a log of the orders you give her", async () => {
   Object.assign(env, { DASHBOARD_PASSWORD: "pw" });
   const login = await worker.fetch(new Request("https://w.dev/login", { method: "POST", body: new URLSearchParams({ password: "pw" }) }), env, { waitUntil() {} });
   const cookie = login.headers.get("set-cookie").split(";")[0];
