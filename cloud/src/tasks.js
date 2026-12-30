@@ -22,7 +22,7 @@ export const KINDS = {
 
 const HELP = `Tell me what you need in your own words, or:
 jobs | jobs react | jobs ai | jobs freelance
-leads | leads hot | leads automation | leads websites | leads saas | leads uae
+leads | leads hot | leads security | leads crm | leads automation | leads websites | leads saas | leads uae
 leads dentists in Dubai
 drafts | contacted <number> | followups
 build <your app idea>, then yes <number> / no <number>
@@ -31,7 +31,10 @@ pause / resume`;
 
 /** One task per job board, so each run stays small. */
 export async function addJobs(env, filter = "") {
-  for (const source of sources.sourceNames(env)) await add(env, "jobs", { source, filter });
+  // one statement for all of them: the free plan allows 50 queries per run
+  const now = Date.now();
+  await env.DB.prepare("INSERT INTO tasks(kind,input,priority,created,updated) SELECT 'jobs', value, ?, ?, ? FROM json_each(?)")
+    .bind(KINDS.jobs.priority, now, now, JSON.stringify(sources.sourceNames(env).map((source) => ({ source, filter })))).run();
 }
 
 export async function add(env, kind, input) {
@@ -185,7 +188,7 @@ async function route(env, task, { text }) {
 
 const HANDLERS = {
   route, leads, research, build, deploy,
-  jobs: (env, task, input) => jobs(env, task, input, () => add(env, "jobs", input)),
+  jobs: (env, task, input) => jobs(env, task, input, () => add(env, "jobs", { ...input, round: (input.round || 1) + 1 })),
 };
 
 /** Claim and run the most important waiting task. Returns its id, or null. */

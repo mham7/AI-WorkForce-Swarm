@@ -124,7 +124,12 @@ const listing = (over = {}) => ({ url: "https://x.example/1", title: "AI Enginee
 test("mandatory job filters", () => {
   assert.ok(eligible(listing()));
   assert.ok(eligible(listing(), "freelance"));
-  for (const bad of [{ where: "USA Only" }, { where: "Europe" }, { date: Date.now() - 8 * 86400000 }, { date: 0 },
+  assert.ok(eligible(listing({ where: "USA Only" })), "remote contract elsewhere is kept");
+  assert.ok(!eligible(listing({ where: "Berlin", careers: true })), "office contract is not");
+  assert.ok(eligible(listing({ date: Date.now() - 13 * 86400000 })));
+  assert.ok(eligible(listing({ title: ".NET Developer" })));
+  const fullTime = { type: "full time" };
+  for (const bad of [{ ...fullTime, where: "USA Only" }, { ...fullTime, where: "Europe" }, { date: Date.now() - 15 * 86400000 }, { date: 0 },
     { company: " " }, { title: "Principal AI Engineer" }, { title: "Sales Manager" }, { text: "unpaid role" }])
     assert.ok(!eligible(listing(bad)), JSON.stringify(bad));
 });
@@ -324,4 +329,13 @@ test("the queue gives a wait for each task, and old log lines are removed", asyn
   await log.step("new");
   await cleanup(env, now);
   assert.deepEqual((await events()).map((e) => e.name), ["new"]);
+});
+
+test("jobs are listed even when no AI is available", async () => {
+  env.AI.run = async () => { throw new Error("out of allowance"); };
+  globalThis.fetch = async () => Response.json({ jobs: [{ url: "https://r.example/1", title: ".NET Developer", company_name: "Acme",
+    candidate_required_location: "Worldwide", publication_date: new Date().toISOString() }] });
+  await add(env, "jobs", { source: "remotive" });
+  await runNext(env);
+  assert.match(await view(), /class="score new">New[\s\S]*\.NET Developer/);
 });

@@ -78,7 +78,7 @@ export async function statusView(env, paused, now = Date.now()) {
       : new Date(now).getUTCHours() >= hour ? "Today's automatic search starts within a minute."
         : `Next automatic search: today ${hour}:00 UTC.`;
 
-  const workers = `<h2>Workers right now</h2><p class="dim">${automatic} Times are UTC.</p><div class="grid">${WORKERS.map((w) => {
+  const workers = `<h2>Your team right now</h2><p class="dim">${automatic} Times are UTC.</p><div class="grid">${WORKERS.map((w) => {
     const mine = (t) => w.kinds.includes(t.kind);
     const now_ = running.filter(mine), queued = next.filter(mine), approval = recent.filter((t) => mine(t) && t.status === "awaiting_approval");
     const last = recent.find((t) => mine(t) && ["done", "failed", "rejected", "awaiting_approval"].includes(t.status));

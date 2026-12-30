@@ -1,6 +1,7 @@
 import { chat } from "./llm.js";
 import { prompts } from "./prompts.js";
 import * as sources from "./sources.js";
+import { ROLE } from "./filters.js";
 import { untrusted, str, score as clamp, cleanMessage, BOASTS } from "./guard.js";
 
 // Where to look when you just say "leads". Cities follow your country priority.
@@ -12,6 +13,8 @@ export const FOCUS = {
   automation: ["clinic", "dentist", "employment_agency", "accountant", "logistics", "insurance"],
   saas: ["it", "advertising_agency", "consulting"],
   uae: ["dentist", "estate_agent", "clinic", "restaurant"],
+  security: ["it", "financial", "insurance", "consulting"],
+  crm: ["estate_agent", "employment_agency", "insurance", "car_dealer"],
 };
 
 /** Each call moves on to the next industry and city. */
@@ -21,6 +24,9 @@ export async function nextSearch(env, focus) {
   const n = Number(row.value), kinds = FOCUS[focus], cities = focus === "uae" ? UAE : CITIES;
   return { category: kinds[n % kinds.length], city: cities[(n + Math.floor(n / kinds.length)) % cities.length] };
 }
+
+// recruiters posting contract roles are not clients
+const RECRUITER = /recruit|staffing|outsourc|head ?hunt/i;
 
 const show = (l) => {
   const d = JSON.parse(l.drafts || "{}");
@@ -54,13 +60,16 @@ export async function leads(env, task, input) {
   await log.step(hot ? "Looking for companies that say they hire contractors" : `Searching the map for ${category} in ${city}`);
   const found = hot ? await sources.findHiring(log.source) : await sources.findBusinesses(category, city, log.source);
   const keyed = found.map((b) => ({ ...b, key: `${b.name}|${city}`.toLowerCase() }));
-  const { results } = await env.DB.prepare("SELECT key FROM leads WHERE key IN (SELECT value FROM json_each(?))")
-    .bind(JSON.stringify(keyed.map((b) => b.key))).all();
+  const keys = JSON.stringify(keyed.map((b) => b.key));
+  const { results } = await env.DB.prepare("SELECT key FROM leads WHERE key IN (SELECT value FROM json_each(?)) " +
+    "UNION SELECT substr(key,6) FROM state WHERE key IN (SELECT 'skip:'||value FROM json_each(?))").bind(keys, keys).all();
   const seen = new Set(results.map((r) => r.key));
-  const fresh = keyed.filter((b) => !seen.has(b.key) && (seen.add(b.key), true)).slice(0, 3);
+  const usable = hot ? keyed.filter((b) => ROLE.test(b.text) && !RECRUITER.test(`${b.name} ${b.text.slice(0, 200)}`)) : keyed;
+  const fresh = usable.filter((b) => !seen.has(b.key) && (seen.add(b.key), true)).slice(0, 3);
   log.note(`${found.length} found · ${fresh.length} new picked to check (3 at most per run)`);
   if (!fresh.length) return { text: `No new leads for ${category} in ${city}.` };
 
+  const worth = [], skipped = [];
   for (const b of fresh) {
     await log.step(`Checking ${b.name}`);
     const a = b.website ? await sources.audit(b.website, log.source) : { facts: [] };
@@ -69,20 +78,34 @@ export async function leads(env, task, input) {
       const score = await sources.speed(env, b.website, log.source);
       if (score !== null && score < 50) b.facts.push(`Google mobile speed score ${score}/100`);
       b.speed = score;
+    }
+    // missing headers alone are too common to count, except when looking for security work
+    const problems = b.facts.length;
+    if (a.security) b.facts.push(a.security);
+    // no proven problem or no way to reach them: not worth any AI tokens
+    if (!hot && !((problems || (input.focus === "security" && a.security)) && (a.email || b.contact || a.linkedin))) {
+      log.note(`Skipped ${b.name}: ${b.facts.length ? "no way to contact them" : "no problem found"}`);
+      skipped.push(b.key);
+      continue;
+    }
+    if (b.website && !hot) {
       b.about = await sources.about(b.website, log.source);
     }
     b.news = await sources.news(b.name, hot ? "" : city, log.source);
     b.grade = hot ? "HOT" : a.facts.length >= 2 ? "WARM" : "COLD";
     b.contact = [a.email, b.contact, a.linkedin].filter(Boolean).join(" · ");
     b.source ||= b.website || "https://www.openstreetmap.org";
+    worth.push(b);
   }
-  const list = fresh.map((b, i) => `${i}. ` + untrusted(`${b.name} (${category}, ${city}) facts: ${b.facts.join("; ") || "none verified"}` +
+  if (skipped.length) await env.DB.prepare("INSERT OR IGNORE INTO state SELECT 'skip:'||value,'1' FROM json_each(?)").bind(JSON.stringify(skipped)).run();
+  if (!worth.length) return { text: `Checked ${fresh.length} ${category} in ${city}: none worth writing to, so no AI was used.` };
+  const list = worth.map((b, i) => `${i}. ` + untrusted(`${b.name} (${category}, ${city}) facts: ${b.facts.join("; ") || "none verified"}` +
     ` | about page: ${b.about || "nothing"} | possible news: ${b.news.map((n) => n.title).join("; ") || "none"}`)).join("\n");
-  await log.step(`Grading ${fresh.length} and writing drafts with AI`);
+  await log.step(`Grading ${worth.length} and writing drafts with AI`);
   const r = await chat(env, { system: prompts.leads(env), user: `<data>\n${list}\n</data>`, share: task.share, kind: "leads", json: true, maxTokens: 2500, log });
 
   const out = [];
-  for (const [i, b] of fresh.entries()) {
+  for (const [i, b] of worth.entries()) {
     const d = r.leads?.find((x) => x.i === i);
     if (!d) continue;
     // a name is kept only if it really is on their page

@@ -31,18 +31,75 @@ const job = (url, title, company, where, date, salary, type, text) => ({
   date: when(date), salary: String(salary || ""), type: String(type || ""), text: strip(text) });
 const range = (lo, hi, cur) => (lo || hi ? `${lo || "?"}-${hi || "?"} ${cur || "USD"}` : "");
 
+const wwr = (c) => `https://weworkremotely.com/categories/remote-${c}-jobs.rss`;
+const freelancer = (q) => `https://www.freelancer.com/api/projects/0.1/projects/active/?compact=true&limit=30&query=${encodeURIComponent(q)}`;
 const URLS = {
   remotive: "https://remotive.com/api/remote-jobs?category=software-dev&limit=100",
   jobicy: "https://jobicy.com/api/v2/remote-jobs?count=50&industry=dev",
   himalayas: "https://himalayas.app/jobs/api?limit=50",
   remoteok: "https://remoteok.com/api",
-  weworkremotely: "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+  weworkremotely: wwr("programming"),
+  "weworkremotely-backend": wwr("back-end-programming"),
+  "weworkremotely-frontend": wwr("front-end-programming"),
+  "weworkremotely-fullstack": wwr("full-stack-programming"),
+  "weworkremotely-devops": wwr("devops-sysadmin"),
+  "jobicy-engineering": "https://jobicy.com/api/v2/remote-jobs?count=50&industry=engineering",
+  workingnomads: "https://www.workingnomads.com/api/exposed_jobs/",
+  remotefirstjobs: "https://remotefirstjobs.com/rss/jobs.rss",
+  "freelancer-ai": freelancer("AI agent"),
+  "freelancer-web": freelancer("web application developer"),
+  "freelancer-dotnet": freelancer(".net developer"),
+  "freelancer-security": freelancer("security audit"),
+  "freelancer-seo": freelancer("SEO audit"),
+  "freelancer-crm": freelancer("CRM"),
+  "freelancer-automation": freelancer("AI automation chatbot"),
+};
+
+// Whole-web searches through Tavily (free key). Job searches are limited to hiring systems, so results are real openings.
+const ATS = ["boards.greenhouse.io", "job-boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com", "apply.workable.com"];
+const WEB = {
+  "web-ai": { query: "remote AI engineer OR LLM OR Claude developer, contract or worldwide", include_domains: ATS },
+  "web-dotnet": { query: "remote .NET OR C# software engineer, contract or worldwide", include_domains: ATS },
+  "web-software": { query: "remote junior software developer, contract or worldwide", include_domains: ATS },
+  "web-security": { query: "startup needs help with security questionnaire OR SOC 2 OR penetration test, freelance consultant wanted", exclude_domains: ["linkedin.com", "indeed.com", "glassdoor.com"] },
+  "web-crm": { query: "business looking to hire someone to build a CRM OR AI automation OR website, request for proposal", exclude_domains: ["linkedin.com", "indeed.com", "glassdoor.com"] },
+  "web-projects": { query: "looking to hire a freelance developer for a project, remote", exclude_domains: ["linkedin.com", "indeed.com", "glassdoor.com", "upwork.com", "fiverr.com"] },
 };
 const BOARDS = {
   greenhouse: (c) => `https://boards-api.greenhouse.io/v1/boards/${c}/jobs`,
   lever: (c) => `https://api.lever.co/v0/postings/${c}?mode=json`,
   ashby: (c) => `https://api.ashbyhq.com/posting-api/job-board/${c}`,
 };
+
+/** The items of an RSS feed. Only the newest 100 are read, to stay inside the free CPU limit. */
+async function rss(url) {
+  return (await getText(url)).split("<item>", 101).slice(1).map((item) => (n) =>
+    (item.match(new RegExp(`<${n}>([\\s\\S]*?)</${n}>`))?.[1] || "").replace(/^<!\[CDATA\[|\]\]>$/g, "").replace(/&amp;/g, "&"));
+}
+
+const weWork = (name) => async () => (await rss(URLS[name])).map((tag) => {
+  const [company, ...title] = tag("title").split(": ");
+  return job(tag("link"), title.join(": "), company, tag("region"), tag("pubDate"), "", tag("type"), tag("description"));
+});
+
+const projects = (name) => async () => ((await getJson(URLS[name])).result?.projects || []).map((p) =>
+  ({ ...job(`https://www.freelancer.com/projects/${p.seo_url}`, p.title, "Freelancer.com (client project)", p.local ? "local only" : "worldwide",
+    p.time_submitted, range(p.budget?.minimum, p.budget?.maximum, p.currency?.code), "freelance contract project", p.preview_description), project: true }));
+
+async function webSearch(env, name) {
+  const d = await getJson("https://api.tavily.com/search", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.TAVILY_API_KEY.trim()}`, "content-type": "application/json" },
+    body: JSON.stringify({ ...WEB[name], max_results: 20, time_range: "week" }),
+  });
+  // results carry no date; the search itself is limited to the last week
+  return (d.results || []).map((r) => {
+    const url = new URL(r.url), board = ATS.includes(url.host) && url.pathname.split("/")[1];
+    const project = !WEB[name].include_domains;
+    return { ...job(r.url, r.title, project ? `${url.host} (client project)` : board || url.host, "not stated", Date.now(), "",
+      project ? "freelance project" : "", r.content), project, broad: project };
+  });
+}
 
 export const JOB_SOURCES = {
   remotive: async () => (await getJson(URLS.remotive)).jobs.map((j) =>
@@ -54,14 +111,22 @@ export const JOB_SOURCES = {
       range(j.minSalary, j.maxSalary, j.currency), j.employmentType, j.excerpt)),
   remoteok: async () => (await getJson(URLS.remoteok)).slice(1).map((j) =>
     job(j.url, j.position, j.company, j.location, j.epoch, range(j.salary_min, j.salary_max), (j.tags || []).join(" "), j.description)),
-  weworkremotely: async () => {
-    const xml = await getText(URLS.weworkremotely);
-    return xml.split("<item>").slice(1).map((item) => {
-      const tag = (n) => (item.match(new RegExp(`<${n}>([\\s\\S]*?)</${n}>`))?.[1] || "").replace(/&amp;/g, "&");
-      const [company, ...title] = tag("title").split(": ");
-      return job(tag("link"), title.join(": "), company, tag("region"), tag("pubDate"), "", tag("type"), tag("description"));
-    });
-  },
+  ...Object.fromEntries(Object.keys(URLS).filter((n) => n.startsWith("weworkremotely")).map((n) => [n, weWork(n)])),
+  "jobicy-engineering": async () => ((await getJson(URLS["jobicy-engineering"])).jobs || []).map((j) =>
+    job(j.url, j.jobTitle, j.companyName, j.jobGeo, j.pubDate, "", String(j.jobType), j.jobExcerpt)),
+  workingnomads: async () => (await getJson(URLS.workingnomads)).map((j) =>
+    job(j.url, j.title, j.company_name, j.location, j.pub_date, "", String(j.tags), j.description)),
+  remotefirstjobs: async () => (await rss(URLS.remotefirstjobs)).map((tag) => {
+    const [, title = "", company = ""] = tag("title").match(/^([\s\S]*) at ([\s\S]*)$/) || [];
+    return job(tag("link"), title, company, "", tag("pubDate"), "", "", tag("description"));
+  }),
+  "freelancer-ai": projects("freelancer-ai"),
+  "freelancer-web": projects("freelancer-web"),
+  "freelancer-dotnet": projects("freelancer-dotnet"),
+  "freelancer-security": projects("freelancer-security"),
+  "freelancer-seo": projects("freelancer-seo"),
+  "freelancer-crm": projects("freelancer-crm"),
+  "freelancer-automation": projects("freelancer-automation"),
 };
 
 /** Company career pages that publish their openings: "greenhouse:name", "lever:name", "ashby:name". */
@@ -78,18 +143,19 @@ const CAREERS = {
 export function sourceNames(env) {
   const pages = String(env.COMPANIES || "").split(",").map((s) => s.trim().toLowerCase())
     .filter((s) => /^(greenhouse|lever|ashby):[a-z0-9_.-]+$/.test(s));
-  return [...Object.keys(JOB_SOURCES), ...pages];
+  return [...Object.keys(JOB_SOURCES), ...(env.TAVILY_API_KEY ? Object.keys(WEB) : []), ...pages];
 }
 
 /** The address a job source is read from. */
 export function sourceUrl(name) {
   const [kind, company] = name.split(":");
-  return company ? BOARDS[kind](company) : URLS[kind];
+  return company ? BOARDS[kind](company) : WEB[kind] ? "https://app.tavily.com" : URLS[kind];
 }
 
-export function fetchJobs(name) {
+export async function fetchJobs(name, env) {
   const [kind, company] = name.split(":");
-  return company ? CAREERS[kind](company) : JOB_SOURCES[kind]();
+  if (company) return (await CAREERS[kind](company)).map((j) => ({ ...j, careers: true }));
+  return WEB[kind] ? webSearch(env, kind) : JOB_SOURCES[kind]();
 }
 
 /** Recent headlines naming the business. They can be about a namesake, so they are only ever "possible" news. */
@@ -191,7 +257,11 @@ export async function audit(website, note = quiet) {
       out.facts.push("no contact form or online booking found on the home page");
     out.email = html.match(/mailto:([^"'?\s<>]+@[^"'?\s<>]+)/i)?.[1] || "";
     out.linkedin = html.match(/https?:\/\/(?:www\.)?linkedin\.com\/company\/[\w%-]+/i)?.[0] || "";
-    note("Their website", url.href, true, `home page read, ${out.facts.length} problems seen`);
+    // read from the same response: nothing is probed
+    const missing = Object.entries({ "strict-transport-security": "HSTS", "content-security-policy": "Content-Security-Policy",
+      "x-content-type-options": "X-Content-Type-Options" }).filter(([h]) => !res.headers.get(h)).map(([, name]) => name);
+    if (missing.length) out.security = `the home page sends no ${missing.join(", ")} security header${missing.length > 1 ? "s" : ""}`;
+    note("Their website", url.href, true, `home page read, ${out.facts.length} problems seen, ${missing.length} security headers missing`);
   } catch {
     // unreachable or blocked: that is not evidence of anything
     note("Their website", url?.href, false, "could not be reached");
