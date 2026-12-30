@@ -125,6 +125,7 @@ export async function dashboard(request, env, run) {
   const n = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM jobs WHERE posted>? AND company NOT LIKE ?) AS jobs, " +
     "(SELECT COUNT(*) FROM jobs WHERE posted>? AND company LIKE ?) AS projects, (SELECT COUNT(*) FROM leads) AS leads, " +
     "(SELECT COUNT(*) FROM leads WHERE contacted IS NOT NULL) AS contacted").bind(Date.now() - 14 * DAY, PROJECT, Date.now() - 14 * DAY, PROJECT).first();
+  const usage = await usageView(env);
   const counts = await env.DB.prepare("SELECT COUNT(score) AS scored, COALESCE(SUM(score>=60),0) AS strong FROM jobs WHERE posted>?")
     .bind(Date.now() - 14 * DAY).first();
   const stage = (href, value, label) => `<a href="#${href}"><b>${value}</b><span>${label}</span></a>`;
@@ -141,12 +142,13 @@ export async function dashboard(request, env, run) {
 <form method="post" action="/">${hidden}${button("run all", "Run everything", "go")}${button("jobs", "Find jobs and projects")}${button("scout", "Research and build")}${button("leads hot", "Hot leads")}${button("leads security", "Security clients")}${button("leads crm", "CRM clients")}${button("drafts", "Show drafts")}${button("check", "Check keys")}${button("health", "Health")}${button(h.paused ? "resume" : "pause", h.paused ? "Resume" : "Pause")}<a href="/">Refresh</a></form></section>
 ${answer ? `<div class="card say"><span class="dim">You asked: ${esc(said)}</span><br>${linked(answer)}</div>` : ""}
 <div class="pipeline">${stage("activity", view.scanned, "scanned today")}${stage("jobs", n.jobs, "jobs listed")}${stage("jobs", counts.scored, "scored by AI")}${stage("jobs", counts.strong, "strong matches")}${stage("projects", n.projects, "client projects")}${stage("clients", n.leads, "leads")}${stage("clients", n.contacted, "contacted")}</div>
+${usage.top}
 <section id="agents">${view.workers(form)}</section>
 <div class="split">${view.feed}<div>${view.queue}</div></div>
 <section id="jobs"><h2>Jobs</h2><div class="card">${listing("jf", jobs, "No jobs yet. Press Find jobs and projects; they appear within a few minutes.")}</div></section>
 <section id="projects"><h2>Client projects to pitch</h2><div class="card">${listing("pf", projects, "No projects yet. Press Find jobs and projects.")}</div></section>
 <section id="clients">${table("Clients", await q("SELECT id,grade,score,name,city,contact,service,contacted IS NOT NULL AS contacted FROM leads WHERE grade<>'SKIP' ORDER BY id DESC LIMIT 50"))}</section>
-${await usageView(env)}
+${usage.section}
 <section id="activity"><h2>Activity, step by step</h2>${view.activity((t) => t.status === "awaiting_approval"
     ? `<form method="post" action="/">${hidden}${button(`yes ${t.id}`, "Approve", "go")}${button(`no ${t.id}`, "Reject")}</form>` : "")}</section>
 <section id="system">${view.places}

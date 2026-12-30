@@ -1,16 +1,16 @@
-// Free providers, tried in order. Each is used only if its key is set. Budgets are our own daily caps,
-// overridable with <NAME>_BUDGET; models with <NAME>_MODEL.
+// Free providers, strongest model first; the next one takes over at a daily cap or an error. Each is used only if its
+// key is set. Budgets are our own daily caps, overridable with <NAME>_BUDGET; models with <NAME>_MODEL.
+// Only Workers AI keeps the text inside Cloudflare: the others receive the profile and what is being scored.
 export const PROVIDERS = [
-  // Workers AI goes first: it is built in and keeps private data inside Cloudflare.
-  { name: "workers", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", budget: 30000 },
-  { name: "groq", key: "GROQ_API_KEY", url: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", budget: 150000 },
-  { name: "cerebras", key: "CEREBRAS_API_KEY", url: "https://api.cerebras.ai/v1", model: "gpt-oss-120b", budget: 100000 },
+  { name: "openrouter", key: "OPENROUTER_API_KEY", url: "https://openrouter.ai/api/v1", model: "z-ai/glm-5.3:free", budget: 60000, reasoning: true },
+  { name: "gemini", key: "GEMINI_API_KEY", url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-flash-latest", budget: 200000, reasoning: true },
+  { name: "groq", key: "GROQ_API_KEY", url: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", budget: 150000, reasoning: true },
+  { name: "cerebras", key: "CEREBRAS_API_KEY", url: "https://api.cerebras.ai/v1", model: "gpt-oss-120b", budget: 100000, reasoning: true },
   { name: "sambanova", key: "SAMBANOVA_API_KEY", url: "https://api.sambanova.ai/v1", model: "Meta-Llama-3.3-70B-Instruct", budget: 100000 },
   { name: "nvidia", key: "NVIDIA_API_KEY", url: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct", budget: 100000 },
-  { name: "gemini", key: "GEMINI_API_KEY", url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-flash-latest", budget: 200000 },
   { name: "mistral", key: "MISTRAL_API_KEY", url: "https://api.mistral.ai/v1", model: "mistral-small-latest", budget: 100000 },
-  { name: "openrouter", key: "OPENROUTER_API_KEY", url: "https://openrouter.ai/api/v1", model: "z-ai/glm-5.3:free", budget: 60000 },
   { name: "cohere", key: "COHERE_API_KEY", url: "https://api.cohere.ai/compatibility/v1", model: "command-a-03-2025", budget: 20000 },
+  { name: "workers", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", budget: 30000 },
 ];
 
 import { redact } from "./guard.js";
@@ -31,7 +31,8 @@ export async function call(env, p, messages, maxTokens = 1500) {
   const res = await fetch(`${p.url}/chat/completions`, {
     method: "POST",
     headers: { authorization: `Bearer ${env[p.key].trim()}`, "content-type": "application/json" },
-    body: JSON.stringify({ model, messages, max_tokens: maxTokens }),
+    // thinking models spend part of the allowance before they answer
+    body: JSON.stringify({ model, messages, max_tokens: maxTokens + (p.reasoning ? 2000 : 0) }),
     signal: AbortSignal.timeout(90000),
   });
   if (!res.ok) {

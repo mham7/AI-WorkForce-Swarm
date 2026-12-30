@@ -16,6 +16,14 @@ const table = (heads, rows) => (rows.length
   ? `<table><tr>${heads.map((h) => `<th>${h}`).join("")}</tr>${rows.map((r) => `<tr>${r.map((v, i) => `<td data-h="${heads[i]}">${esc(v)}`).join("")}</tr>`).join("")}</table>`
   : '<p class="empty">No AI calls yet.</p>');
 
+/** Columns for a value over time. Hovering a column names it; the tables below hold the same numbers. */
+function columns(points, legend = "") {
+  const max = Math.max(1, ...points.map((p) => p.value + (p.bad || 0)));
+  return `<div class="cols">${points.map((p) => `<span title="${esc(p.tip)}">${p.bad ? `<i class="bad" style="height:${(p.bad / max) * 100}%"></i>` : ""}` +
+    `<i style="height:${(p.value / max) * 100}%"></i></span>`).join("")}</div>` +
+    `<p class="axis"><span>${esc(points[0].label)}</span><span>peak ${num(max)}${legend}</span><span>${esc(points.at(-1).label)}</span></p>`;
+}
+
 export async function usageView(env, now = Date.now()) {
   const q = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
   const usage = await q("SELECT day,provider,tokens,calls FROM usage WHERE day>=?", new Date(now - 29 * 86400000).toISOString().slice(0, 10));
@@ -47,12 +55,33 @@ export async function usageView(env, now = Date.now()) {
     (env.TAVILY_API_KEY ? meter("Web searches, last 30 days", usage.filter((r) => r.provider === "tavily").reduce((n, r) => n + r.calls, 0), 1000) : "");
   const locked = PROVIDERS.filter((p) => p.key && !env[p.key]);
 
-  return `<section id="usage"><h2>Limits and usage</h2>
+  const hourly = Object.fromEntries((await q("SELECT CAST((?-ts)/3600000 AS INTEGER) AS h, SUM(ok) AS ok, SUM(1-ok) AS bad FROM events " +
+    "WHERE type IN ('source','ai') AND ts>? GROUP BY h", now, now - 86400000)).map((r) => [r.h, r]));
+  const hours = Array.from({ length: 24 }, (_, i) => {
+    const r = hourly[23 - i] || {}, label = `${new Date(now - (23 - i) * 3600000).toISOString().slice(11, 13)}:00`;
+    return { label, value: r.ok || 0, bad: r.bad || 0, tip: `${label}: ${r.ok || 0} worked, ${r.bad || 0} failed` };
+  });
+  const days = Array.from({ length: 14 }, (_, i) => {
+    const day = new Date(now - (13 - i) * 86400000).toISOString().slice(0, 10);
+    const value = usage.filter((r) => r.day === day && r.provider !== "tavily").reduce((n, r) => n + r.tokens, 0);
+    return { label: day.slice(5), value, tip: `${day}: ${num(value)} tokens` };
+  });
+  // the order they are tried in; the first that is ready does the next job
+  const ready = (p) => !cooling[p.name] && (todays[p.name]?.tokens || 0) < (Number(setting(p, "BUDGET")) || p.budget);
+  const next = on.find(ready);
+  const chain = `<div class="chain" aria-label="AI models in the order they are used">${on.map((p, i) =>
+    `<span class="${p === next ? "live" : ready(p) ? "" : "out"}"><b>${i + 1}. ${esc(model(p.name).split("/").at(-1))}</b><small>${esc(p.name)}, ${p === next ? "up next" : ready(p) ? "backup" : "resting"}</small></span>`).join("")}</div>`;
+
+  const top = `<div class="split even"><div class="card"><h3>AI model chain</h3>${chain}</div>` +
+    `<div class="card"><h3>Agent activity, last 24 hours</h3>${columns(hours, ", red failed")}</div></div>`;
+
+  return { top, section: `<section id="usage"><h2>Limits and usage</h2>
 <div class="card"><p>${ranked.length ? `Most used model: <b>${esc(model(ranked[0][0]))}</b> (${esc(ranked[0][0])}), ${Math.round((ranked[0][1].tokens / (all || 1)) * 100)}% of ${num(all)} tokens in the last 30 days.` : "No model has been used yet."}</p>
 <div class="meters">${meters}</div>
 <p class="dim">These are this app's own daily caps, which reset at 00:00 UTC. A provider can stop you earlier on its own limits.${locked.length ? ` Add a free key to get more: ${locked.map((p) => `${p.key} (+${num(p.budget)} a day)`).join(", ")}.` : ""}</p></div>
+<div class="card"><h3>Tokens per day</h3>${columns(days)}</div>
 <div class="card"><h3>By model, last 30 days</h3>${table(["Model", "Provider", "Calls", "Tokens"], ranked.map(([name, t]) => [model(name), name, num(t.calls), num(t.tokens)]))}</div>
 <div class="card"><h3>By day</h3>${table(["Day", "Provider", "Calls", "Tokens"], usage.filter((r) => r.provider !== "tavily").sort((a, b) => b.day.localeCompare(a.day)).slice(0, 21).map((r) => [r.day, r.provider, num(r.calls), num(r.tokens)]))}</div>
 <div class="card"><details><summary>Every AI call (latest ${log.length})</summary>${table(["Time (UTC)", "Job", "Model", "Tokens", "Seconds", "Result"],
-    log.map((c) => [when(c.ts), c.kind, model(c.provider), num(c.tokens), (c.ms / 1000).toFixed(1), c.ok ? "ok" : c.error || "failed"]))}</details></div></section>`;
+    log.map((c) => [when(c.ts), c.kind, model(c.provider), num(c.tokens), (c.ms / 1000).toFixed(1), c.ok ? "ok" : c.error || "failed"]))}</details></div></section>` };
 }

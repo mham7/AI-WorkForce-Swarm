@@ -75,9 +75,9 @@ test("low priority work cannot use up the whole budget, and nothing is lost", as
 
 test("a rate limited provider is skipped for the next one", async () => {
   env.GROQ_API_KEY = "k";
-  env.AI.run = async () => { throw Object.assign(new Error("limit"), { status: 429 }); };
-  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: "from groq" } }] });
-  assert.equal(await chat(env, { system: "s", user: "u" }), "from groq");
+  globalThis.fetch = async () => new Response("slow down", { status: 429 });
+  reply = "from workers";
+  assert.equal(await chat(env, { system: "s", user: "u" }), "from workers");
 });
 
 test("an idea is researched, built only after yes, deployed only after a second yes", async () => {
