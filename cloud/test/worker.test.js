@@ -140,6 +140,50 @@ test("Novo remembers notes and carries on with an app", async () => {
   assert.match(asked[0].content, /prefer \.NET/);
 });
 
+test("a build cut off part way, or out of tokens, carries on where it stopped", async () => {
+  env.APPS_TOKEN = "t";
+  const replies = ["@@FILE public/index.html\n<h1>hi</h1>\n@@END\n@@FILE public/app.js\nlet a", "@@FILE public/app.js\nlet a = 1;\n@@END"];
+  const asked = [];
+  env.AI.run = async (model, { messages }) => (asked.push(messages[1].content), { response: replies.shift() });
+  let down = true, made = 0, tree;
+  globalThis.fetch = async (url, init = {}) => {
+    const path = String(url).replace("https://api.github.com/", "");
+    if (path === "user/repos") made++;
+    if (path.endsWith("/trees") && down) return (down = false), new Response("no", { status: 502 });
+    if (path.endsWith("/trees")) tree = JSON.parse(init.body).tree;
+    return Response.json({ full_name: "me/x", default_branch: "main", html_url: "https://github.com/me/x", sha: "s", object: { sha: "h" } });
+  };
+  await add(env, "build", { idea: "Invoices", brief: "b" });
+  await runNext(env);
+  assert.equal((await tasks())[0].status, "queued"); // half written
+  await env.DB.prepare("INSERT INTO usage(day,provider,tokens,calls) VALUES(?,'workers',999999,1) ON CONFLICT(day,provider) DO UPDATE SET tokens=999999")
+    .bind(new Date().toISOString().slice(0, 10)).run();
+  await runNext(env);
+  assert.equal((await tasks())[0].status, "queued"); // waits for tokens, keeps the first file
+  await env.DB.prepare("DELETE FROM usage").run();
+  await env.DB.prepare("UPDATE tasks SET run_after=0").run();
+  await runNext(env); // GitHub fails
+  await env.DB.prepare("UPDATE tasks SET run_after=0").run();
+  await runNext(env);
+  const [t] = await tasks();
+  assert.equal(t.status, "done", t.result);
+  assert.equal(asked.length, 2); // never paid for twice
+  assert.match(asked[1], /Already written, do not repeat: public\/index\.html/);
+  assert.equal(made, 1);
+  assert.deepEqual(tree.map((f) => f.path), ["public/index.html", "public/app.js", "README.md"]);
+});
+
+test("what you ask for may use the whole daily allowance, background work may not", async () => {
+  await env.DB.prepare("INSERT INTO usage(day,provider,tokens,calls) VALUES(?,'workers',20000,1)").bind(new Date().toISOString().slice(0, 10)).run();
+  reply = "Verdict: build";
+  await add(env, "research", { idea: "a" });
+  await runNext(env);
+  assert.equal((await tasks())[0].status, "queued");
+  await command(env, "build an invoice tool");
+  await runNext(env);
+  assert.equal((await tasks())[1].status, "awaiting_approval");
+});
+
 test("clients run before jobs", async () => {
   await add(env, "jobs", { source: "remotive" });
   await add(env, "route", { text: "x" });

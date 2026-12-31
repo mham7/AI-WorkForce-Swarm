@@ -15,7 +15,7 @@ import { buildApp, updateApp, listApps, findApp, remember, notes, forget } from 
 export const KINDS = {
   route: { priority: 0, share: 1 },
   leads: { priority: 1, share: 0.85 },
-  jobs: { priority: 2, share: 0.7 },
+  jobs: { priority: 2, share: 0.5 }, // the biggest spender: half of each day stays free for writing
   research: { priority: 3, share: 0.55 },
   scout: { priority: 3, share: 0.55 },
   build: { priority: 3, share: 0.55 },
@@ -230,7 +230,7 @@ async function build(env, task, input) {
     .bind(task.id, midnight).first();
   if (n >= (Number(env.MAX_BUILDS_PER_DAY) || 3)) return { defer: midnight + 86400000, why: "daily build limit reached" };
   if (input.repo) return updateApp(env, task, input);
-  if (env.APPS_TOKEN && !(env.GITHUB_TOKEN && env.BUILDER_REPO)) return buildApp(env, task, { idea, brief });
+  if (env.APPS_TOKEN && !(env.GITHUB_TOKEN && env.BUILDER_REPO)) return buildApp(env, task, input);
   await task.log.step("Asking GitHub to build and test the app");
   await dispatch(env, "build.yml", { task_id: String(task.id), prompt: prompts.build(idea, brief).slice(0, 20000) });
   task.log.source("GitHub Actions", `https://github.com/${env.BUILDER_REPO}/actions`, true, "build started");
@@ -276,11 +276,13 @@ export async function runNext(env) {
     "ORDER BY priority,id LIMIT 1) RETURNING *").bind(now + 600000, now, now, now).first();
   if (!t) return null;
   const log = logger(env, t.id, t.kind);
+  // what you asked for yourself may use the whole allowance, except job scoring, which would use all of it
+  const share = t.priority < KINDS[t.kind].priority && t.kind !== "jobs" ? 1 : KINDS[t.kind].share;
   const kept = await notes(env);
   const you = kept ? { ...env, PROFILE: `${env.PROFILE || ""}\nThey also asked you to remember:\n${kept}` } : env;
   try {
     if (t.attempts > 3) throw new Error("stopped part way three times");
-    const out = await HANDLERS[t.kind](you, { ...t, ...KINDS[t.kind], log }, JSON.parse(t.input));
+    const out = await HANDLERS[t.kind](you, { ...t, ...KINDS[t.kind], share, log }, JSON.parse(t.input));
     if (out.defer) {
       log.note(`Put off: ${out.why}`, false);
       await env.DB.prepare("UPDATE tasks SET status='queued', run_after=?, attempts=attempts-1, result=?, updated=? WHERE id=? AND status='running'")
@@ -304,7 +306,7 @@ export async function runNext(env) {
       const first = t.kind === "route" || await env.DB.prepare("INSERT OR IGNORE INTO state VALUES(?,'1') RETURNING 1 AS ok").bind(`alert:${today()}`).first();
       if (first) await send(env, `No AI provider is available right now, I will retry. ${e.message}`.slice(0, 1000));
     } else {
-      const again = t.attempts < 3 && t.kind !== "build" && t.kind !== "deploy";
+      const again = t.attempts < 3 && (e.retry || (t.kind !== "build" && t.kind !== "deploy"));
       log.note(`${again ? "Failed, will try again in 2 minutes" : "Failed"}: ${e.message}`, false);
       await env.DB.prepare("UPDATE tasks SET status=?, run_after=?, result=?, updated=? WHERE id=? AND status='running'")
         .bind(again ? "queued" : "failed", now + 120000, e.message.slice(0, 500), now, t.id).run();

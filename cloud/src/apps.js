@@ -4,9 +4,11 @@ import { prompts } from "./prompts.js";
 import { secretsOnly } from "./guard.js";
 
 const MAX_FILES = 20, MAX_SIZE = 200000;
+// an app is written over several short replies, so each fits the free per-minute and per-day limits
+const REPLY = 6000, MAX_PARTS = 4;
 
 /** "@@FILE path" ... "@@END" blocks. Survives code full of quotes far better than JSON does. */
-export function parseFiles(text) {
+export function parseFiles(text, cut = false) {
   const files = new Map();
   let size = 0;
   for (const [, path, content] of String(text).matchAll(/^@@FILE[ \t]+(\S+)[ \t]*\r?\n([\s\S]*?)\r?\n@@END[ \t]*$/gm)) {
@@ -15,7 +17,7 @@ export function parseFiles(text) {
     size += content.length;
     files.set(path, content + "\n");
   }
-  if (!files.size) throw new Error("the model did not return any complete file");
+  if (!files.size && !cut) throw new Error("the model did not return any complete file");
   if (files.size > MAX_FILES || size > MAX_SIZE) throw new Error("the model wrote more than a small app");
   return [...files].map(([path, content]) => ({ path, content }));
 }
@@ -62,22 +64,56 @@ async function github(env, path, body, method = body ? "POST" : "GET") {
   return res.json();
 }
 
-export async function buildApp(env, task, { idea, brief }) {
-  await task.log.step("Writing the app with AI");
-  const reply = await chat(env, { system: prompts.app(env), user: `Idea: ${idea}\nBrief:\n${brief}`,
-    share: task.share, kind: "build", maxTokens: 8000, log: task.log });
-  const files = parseFiles(reply);
+/** Keeps what is done so far with the task. */
+const save = (env, task, input) => env.DB.prepare("UPDATE tasks SET input=? WHERE id=?").bind(JSON.stringify(input), task.id).run();
+
+/** Saves files to GitHub. A failure here is tried again with the same files, without asking the model again. */
+const retried = (work) => work().catch((e) => {
+  e.retry = true;
+  throw e;
+});
+
+/** One model call. Returns { defer } while files are still missing, else { files }. */
+async function write(env, task, input, ask, options = {}) {
+  if (input.ready) return { files: input.files };
+  const have = input.files || [], part = (input.part || 0) + 1;
+  await task.log.step(have.length ? `Writing the rest of the app with AI (part ${part})` : "Writing the app with AI");
+  const reply = await chat(env, { system: prompts.app(env), share: task.share, kind: "build", maxTokens: REPLY, log: task.log, ...options,
+    user: ask + (have.length ? `\nAlready written, do not repeat: ${have.map((f) => f.path).join(", ")}. Write only the files still missing, each short.` : "") });
+  // a block that opens and never ends means the reply ran out of room
+  const cut = /^@@FILE /m.test(reply.replace(/^@@FILE[^\n]*\n[\s\S]*?\n@@END[ \t]*$/gm, ""));
+  const files = [...new Map([...have, ...parseFiles(reply, cut)].map((f) => [f.path, f])).values()];
+  const ready = !cut;
+  if (!ready && part >= MAX_PARTS) throw new Error(`the app did not fit in ${MAX_PARTS} replies; ask for something smaller`);
+  Object.assign(input, { files, part, ready });
+  await save(env, task, input);
+  if (ready) return { files };
+  return { defer: Date.now(), why: `${files.length} files written so far, continuing` };
+}
+
+export async function buildApp(env, task, input) {
+  const { idea, brief } = input;
+  const out = await write(env, task, input, `Idea: ${idea}\nBrief:\n${brief}`);
+  if (out.defer) return out;
+  const files = [...out.files];
   if (!files.some((f) => f.path === "README.md")) files.push({ path: "README.md", content: `# ${idea}\n\n${brief}\n` });
 
   await task.log.step(`Putting ${files.length} files in a new private repository`);
-  // auto_init gives the repository a first commit, which the commit below builds on
-  const repo = await github(env, "user/repos",
-    { name: repoName(idea, task.id), description: String(idea).slice(0, 300), private: true, auto_init: true });
-  await commitFiles(env, repo.full_name, repo.default_branch, files, "First version");
-  await saveApp(env, { repo: repo.full_name, idea, brief });
-  task.log.source("GitHub", repo.html_url, true, `${files.length} files`);
-  task.log.found(repo.full_name, "new private repository", repo.html_url);
-  return { text: report(repo.html_url, files) };
+  return retried(async () => {
+    if (!input.made) {
+      // auto_init gives the repository a first commit, which the commit below builds on
+      const r = await github(env, "user/repos",
+        { name: repoName(idea, task.id), description: String(idea).slice(0, 300), private: true, auto_init: true });
+      input.made = { repo: r.full_name, branch: r.default_branch, url: r.html_url };
+      await save(env, task, input);
+    }
+    const { repo, branch, url } = input.made;
+    await commitFiles(env, repo, branch, files, "First version");
+    await saveApp(env, { repo, idea, brief });
+    task.log.source("GitHub", url, true, `${files.length} files`);
+    task.log.found(repo, "new private repository", url);
+    return { text: report(url, files) };
+  });
 }
 
 /** What was built, in plain words, then the files. */
@@ -96,7 +132,8 @@ async function commitFiles(env, repo, branch, files, message, base) {
 }
 
 /** Carries on with an app: reads its files, asks for the changes, commits them. */
-export async function updateApp(env, task, { repo, idea, brief, change }) {
+export async function updateApp(env, task, input) {
+  const { repo, idea, brief, change } = input;
   if (!env.APPS_TOKEN) throw new Error("add the APPS_TOKEN secret to the Worker to continue an app");
   await task.log.step(`Reading the files of ${repo}`);
   const { default_branch: branch } = await github(env, `repos/${repo}`);
@@ -104,18 +141,18 @@ export async function updateApp(env, task, { repo, idea, brief, change }) {
   const wanted = tree.tree.filter((f) => f.type === "blob" && f.size < 40000 && !/(^|\/)(\.|node_modules\/)|lock\.json$|\.(png|jpe?g|gif|ico|woff2?)$/i.test(f.path))
     .slice(0, MAX_FILES);
   let current = "";
-  for (const f of wanted) {
+  for (const f of input.ready ? [] : wanted) {
     const blob = await github(env, `repos/${repo}/git/blobs/${f.sha}`);
     const content = new TextDecoder().decode(Uint8Array.from(atob(blob.content.replace(/\s/g, "")), (c) => c.charCodeAt(0)));
-    if (current.length + content.length < 60000) current += `@@FILE ${f.path}\n${content}\n@@END\n`;
+    if (current.length + content.length < 40000) current += `@@FILE ${f.path}\n${content}\n@@END\n`;
   }
-  await task.log.step("Writing the changes with AI");
-  const reply = await chat(env, { system: prompts.app(env), share: task.share, kind: "build", maxTokens: 8000, log: task.log, code: true,
-    user: `Idea: ${idea}\nBrief:\n${brief}\nThe app exists. Change wanted: ${change || "finish what REPORT.md and README.md say is missing"}\n` +
-      `Reply with only the files that change, whole, and update REPORT.md.\n${current}` });
-  const files = parseFiles(reply);
+  const out = await write(env, task, input,
+    `Idea: ${idea}\nBrief:\n${brief}\nThe app exists. Change wanted: ${change || "finish what REPORT.md and README.md say is missing"}\n` +
+    `Reply with only the files that change, whole, and update REPORT.md.\n${current}`, { code: true });
+  if (out.defer) return out;
+  const { files } = out;
   await task.log.step(`Saving ${files.length} changed files to ${repo}`);
-  await commitFiles(env, repo, branch, files, (change || "Finish missing parts").slice(0, 70), tree.sha);
+  await retried(() => commitFiles(env, repo, branch, files, (change || "Finish missing parts").slice(0, 70), tree.sha));
   task.log.source("GitHub", `https://github.com/${repo}`, true, `changed ${files.map((f) => f.path).join(", ")}`);
   return { text: `Updated. ${report(`https://github.com/${repo}`, files)}` };
 }
