@@ -111,7 +111,7 @@ export async function statusView(env, paused, now = Date.now()) {
   const workers = (command) => `<div class="head"><h2>Agents</h2><p class="dim">${automatic} Times are UTC.</p></div><div class="grid">${WORKERS.map((w) => {
     const mine = (t) => w.kinds.includes(t.kind);
     const now_ = running.filter(mine), queued = next.filter(mine), approval = recent.filter((t) => mine(t) && t.status === "awaiting_approval");
-    const last = recent.find((t) => mine(t) && ["done", "failed", "rejected", "awaiting_approval"].includes(t.status));
+    const last = recent.find((t) => mine(t) && ["done", "failed", "rejected", "stopped", "awaiting_approval"].includes(t.status));
     const [mode, badge] = now_.length ? ["busy", "Working"] : queued.length ? ["wait", "Queued"] : approval.length ? ["ask", "Needs your OK"] : ["idle", "Standing by"];
     const task = now_.map((t) => `<b>${esc(t.status === "building" ? "Waiting for GitHub to report back" : step(t)?.name || "Starting")}</b>` +
       `<span>#${t.id} ${esc(about(t))}, since ${clock(t.updated)}</span>`).join("") ||
@@ -131,9 +131,10 @@ export async function statusView(env, paused, now = Date.now()) {
     `<li class="${idOf(e.worker)}${e.ok ? "" : " err"}"><time>${clock(e.ts)}</time><b>${nameOf(e.worker)}</b><span>${anchor(e.url, e.name)}${e.text ? ` ${linked(e.text)}` : ""}</span></li>`).join("") ||
     "<li><span>Waiting for the first task.</span></li>"}</ol></div>`;
 
-  const queue = `<h2>Queue</h2><div class="card">${next.length ? `<ol>${next.slice(0, 12).map((t) =>
-    `<li><b>${nameOf(t.kind)}</b> #${t.id} ${esc(about(t))} <span class="dim">— ${when(t)}</span></li>`).join("")}</ol>` +
-    (next.length > 12 ? `<p class="dim">and ${next.length - 12} more</p>` : "") : "Nothing is waiting."}</div>`;
+  const stoppable = [...running, ...next];
+  const queue = (command) => `<h2>Running and waiting</h2><div class="card">${stoppable.length ? `<ol>${stoppable.slice(0, 12).map((t) =>
+    `<li><b>${nameOf(t.kind)}</b> #${t.id} ${esc(about(t))} <span class="dim">${running.includes(t) ? "running now" : when(t)}</span>${command(`stop ${t.id}`, "Stop")}</li>`).join("")}</ol>` +
+    (stoppable.length > 12 ? `<p class="dim">and ${stoppable.length - 12} more</p>` : "") : "Nothing is waiting."}</div>`;
 
   const table = places.length ? `<table><tr><th>Worker<th>Where<th>Times<th>Failed<th>Last<th>Latest result</tr>${places.map((p) =>
     `<tr><td data-h="Worker">${nameOf(p.worker)}<td data-h="Where">${anchor(p.url, p.name)}<td data-h="Times">${p.times}` +

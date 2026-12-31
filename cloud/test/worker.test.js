@@ -10,6 +10,7 @@ import { eligible } from "../src/filters.js";
 import * as guard from "../src/guard.js";
 import { upcoming } from "../src/view.js";
 import { logger } from "../src/log.js";
+import { saveApp } from "../src/apps.js";
 import { cleanup } from "../src/health.js";
 
 // the small part of the D1 API the Worker uses, on real SQLite
@@ -100,6 +101,43 @@ test("with APPS_TOKEN a build becomes a new private repository", async () => {
   assert.equal(calls[0][2].name, `invoice-reminders-${t.id}`);
   assert.deepEqual(calls[2][2].tree.map((f) => f.path), ["public/index.html", "README.md"]);
   assert.equal(calls.length, 5);
+});
+
+test("what you ask for jumps the queue, and stop really stops it", async () => {
+  await add(env, "jobs", { source: "remotive" });
+  assert.match(await command(env, "leads hot"), /Starting now: looking for hot clients \(task 2\)/);
+  const [bg, asked] = await tasks();
+  assert.ok(asked.priority < bg.priority);
+  assert.match(await command(env, "stop 2"), /Stopped 1 task/);
+  assert.match(await command(env, "stop"), /Stopped 1 task/);
+  assert.equal(await runNext(env), null);
+  assert.match(await command(env, "stop"), /Nothing is running/);
+});
+
+test("Novo remembers notes and carries on with an app", async () => {
+  env.APPS_TOKEN = "t";
+  await command(env, "remember I prefer .NET");
+  assert.match(await command(env, "memory"), /prefer \.NET/);
+  assert.match(await command(env, "continue add login"), /no app saved/);
+  await saveApp(env, { repo: "me/invoice-1", idea: "Invoices", brief: "b" });
+  const commits = [];
+  let asked = "";
+  env.AI.run = async (model, { messages }) => ((asked = messages), { response: "@@FILE REPORT.md\nFeatures: login\n@@END" });
+  globalThis.fetch = async (url, init = {}) => {
+    const path = String(url).replace("https://api.github.com/", "");
+    if (path.endsWith("?recursive=1")) return Response.json({ sha: "tree", tree: [{ type: "blob", path: "a.js", sha: "1", size: 5 }] });
+    if (path.includes("/blobs/")) return Response.json({ content: btoa("mail me@x.com") });
+    if (init.method === "POST" && path.endsWith("/trees")) commits.push(JSON.parse(init.body));
+    return Response.json({ default_branch: "main", sha: "s", object: { sha: "h" } });
+  };
+  assert.match(await command(env, "continue invoice-1 add login"), /Continuing me\/invoice-1: add login/);
+  await runNext(env);
+  const t = (await tasks()).at(-1);
+  assert.equal(t.status, "done", t.result);
+  assert.match(t.result, /Features: login/);
+  assert.equal(commits[0].base_tree, "tree");
+  assert.match(asked[1].content, /mail me@x\.com/); // the app's own code is not altered
+  assert.match(asked[0].content, /prefer \.NET/);
 });
 
 test("clients run before jobs", async () => {
@@ -333,7 +371,7 @@ test("a job run shows where it looked, what was turned away, and which AI scored
   await add(env, "jobs", { source: "remotive" });
   await runNext(env);
   const log = (await events()).map((e) => `${e.type} ${e.name} ${e.text}`).join("\n");
-  assert.match(log, /source remotive 2 fetched · 1 passed your filters · 1 new · turned away: 1 location not open to you/);
+  assert.match(log, /source remotive 2 fetched · 1 passed your filters · 1 new · searched the newest listings · turned away: 1 location not open to you/);
   assert.match(log, /ai workers /);
   assert.match(log, /note 1 scored · 0 kept/);
   const html = await view();

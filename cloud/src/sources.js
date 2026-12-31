@@ -41,6 +41,9 @@ const URLS = {
   "workable-fullstack": workable("full stack developer"),
   "workable-python": workable("python backend developer"),
   "workable-evaluator": workable("AI trainer coding evaluator"),
+  "workable-forward": workable("forward deployed engineer"),
+  "workable-automation": workable("AI automation engineer"),
+  "workable-devsecops": workable("DevSecOps engineer"),
   "workable-pakistan": `${workable("developer")}&location=Pakistan`,
   remotive: "https://remotive.com/api/remote-jobs?category=software-dev&limit=100",
   jobicy: "https://jobicy.com/api/v2/remote-jobs?count=50&industry=dev",
@@ -63,6 +66,34 @@ const URLS = {
   "freelancer-automation": freelancer("AI automation chatbot"),
 };
 
+// Dice's own job search server: public, no key. Contract roles, because most of its other roles are US only.
+const DICE = {
+  "dice-ai": "AI engineer",
+  "dice-llm": "LLM agent engineer",
+  "dice-dotnet": ".NET developer",
+  "dice-python": "Python backend developer",
+  "dice-fullstack": "full stack developer",
+  "dice-devsecops": "DevSecOps cloud security engineer",
+};
+const DICE_URL = "https://mcp.dice.com/mcp";
+
+async function diceJobs(name) {
+  const res = await fetch(DICE_URL, {
+    method: "POST",
+    headers: { ...UA, "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search_jobs", arguments: {
+      keyword: DICE[name], workplace_types: ["Remote"], employment_types: ["CONTRACTS"], posted_date: "SEVEN", jobs_per_page: 50 } } }),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!res.ok) throw new Error(`mcp.dice.com HTTP ${res.status}`);
+  const body = await res.text(); // one server-sent event, or plain JSON
+  const reply = JSON.parse(body.slice(body.indexOf("{"), body.lastIndexOf("}") + 1));
+  const found = JSON.parse(reply.result?.content?.[0]?.text || "{}").data;
+  if (!found) throw new Error("Dice did not return a job list");
+  return found.map((j) => job(String(j.detailsPageUrl || "").split("?")[0], j.title, j.companyName,
+    j.jobLocation?.displayName || "United States", j.postedDate, /^depends/i.test(j.salary) ? "" : j.salary, j.employmentType, j.summary));
+}
+
 // Whole-web searches through Tavily (free key). Job searches are limited to hiring systems, so results are real openings.
 const SKIP = ["linkedin.com", "indeed.com", "glassdoor.com"];
 const ATS = ["boards.greenhouse.io", "job-boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com", "apply.workable.com"];
@@ -72,6 +103,10 @@ const WEB = {
   "web-software": { query: "remote junior full-stack OR backend OR Python developer, worldwide or contract", include_domains: ATS },
   "web-boards": { query: "remote AI OR software engineer job, worldwide, posted this week", include_domains: ["linkedin.com/jobs", "wellfound.com", "workatastartup.com", "bayt.com", "dynamitejobs.com", "arc.dev"] },
   "web-pakistan": { query: "remote software OR AI engineer job open to Pakistan", include_domains: [...ATS, "linkedin.com/jobs", "reddit.com/r/hiringpakistan"] },
+  "web-ziprecruiter": { query: "remote contract AI engineer OR .NET developer OR Python developer, worldwide", include_domains: ["ziprecruiter.com", "dice.com"] },
+  "web-forward": { query: "forward deployed engineer OR AI automation engineer OR applied AI engineer, remote worldwide", include_domains: [...ATS, "wellfound.com", "workatastartup.com"] },
+  "web-rag": { query: "RAG engineer OR LLM agents FastAPI developer, remote, hiring", include_domains: [...ATS, "linkedin.com/jobs", "remotenomadjobs.com"] },
+  "web-reddit": { query: "[Hiring] remote developer OR AI automation", include_domains: ["reddit.com/r/forhire", "reddit.com/r/DeveloperJobs", "x.com"], project: true },
   "web-evaluator": { query: "AI coding evaluator OR AI trainer for programmers, remote, hiring now" },
   "web-gigs": { query: "hiring freelance developer for AI OR web OR automation project", include_domains: ["upwork.com", "contra.com", "peopleperhour.com", "reddit.com/r/forhire"], project: true },
   "web-security": { query: "startup needs help with security questionnaire OR SOC 2 OR penetration test, freelance consultant wanted", exclude_domains: SKIP, project: true },
@@ -140,6 +175,7 @@ export const JOB_SOURCES = {
     const [, title = "", company = ""] = tag("title").match(/^([\s\S]*) at ([\s\S]*)$/) || [];
     return job(tag("link"), title, company, "", tag("pubDate"), "", "", tag("description"));
   }),
+  ...Object.fromEntries(Object.keys(DICE).map((n) => [n, () => diceJobs(n)])),
   "freelancer-ai": projects("freelancer-ai"),
   "freelancer-web": projects("freelancer-web"),
   "freelancer-dotnet": projects("freelancer-dotnet"),
@@ -169,7 +205,17 @@ export function sourceNames(env) {
 /** The address a job source is read from. */
 export function sourceUrl(name) {
   const [kind, company] = name.split(":");
-  return company ? BOARDS[kind](company) : WEB[kind] ? "https://app.tavily.com" : URLS[kind];
+  return company ? BOARDS[kind](company) : WEB[kind] ? "https://app.tavily.com" : DICE[kind] ? DICE_URL : URLS[kind];
+}
+
+/** What exactly is asked for at that address. */
+export function searched(name) {
+  const [kind, company] = name.split(":");
+  if (company) return `every opening on ${company}'s ${kind} career page`;
+  if (WEB[kind]) return `"${WEB[kind].query}"${WEB[kind].include_domains ? ` on ${[...new Set(WEB[kind].include_domains.map((d) => d.split("/")[0]))].join(", ")}` : ""}`;
+  if (DICE[kind]) return `"${DICE[kind]}", remote contract, last 7 days`;
+  const q = new URL(URLS[kind]).searchParams.get("query");
+  return q ? `"${q}"` : "the newest listings";
 }
 
 export async function fetchJobs(name, env) {

@@ -77,7 +77,9 @@ Administration and Contents: read and write, then:
 
     npx wrangler secret put APPS_TOKEN
 
-**With tests and publishing** (skip the secret above on the Worker, which takes priority):
+Say `continue <app name> <change>` to carry on with an app, and `apps` to list them.
+
+**With tests and publishing** (used instead of the quick way once these are set):
 
 1. Create a **private** GitHub repo, and put the contents of `builder/` in it (branch `main`).
 2. In its Settings → Secrets → Actions add: `CALLBACK_SECRET` (same as above), `WORKFORCE_URL`,

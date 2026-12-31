@@ -13,7 +13,7 @@ export const PROVIDERS = [
   { name: "workers", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", budget: 30000 },
 ];
 
-import { redact } from "./guard.js";
+import { secretsOnly, redact } from "./guard.js";
 
 export class NoBudget extends Error {}
 
@@ -75,8 +75,8 @@ async function record(env, row) {
     .bind(Date.now(), row.kind, row.provider, row.ms, row.tokens, row.ok ? 1 : 0, row.error || null).run();
 }
 
-export async function chat(env, { system, user, share = 1, json = false, maxTokens = 1500, kind = "", log }) {
-  const messages = [{ role: "system", content: system }, { role: "user", content: redact(user) }];
+export async function chat(env, { system, user, share = 1, json = false, maxTokens = 1500, kind = "", log, code = false }) {
+  const messages = [{ role: "system", content: system }, { role: "user", content: (code ? secretsOnly : redact)(user) }];
   const now = Date.now(), day = today(), tried = [];
   const rows = async (sql, ...args) => (await env.DB.prepare(sql).bind(...args).all()).results;
   const cool = Object.fromEntries((await rows("SELECT provider,until FROM cooldowns")).map((r) => [r.provider, r.until]));

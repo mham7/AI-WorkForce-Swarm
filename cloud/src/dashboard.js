@@ -131,7 +131,7 @@ export async function dashboard(request, env, run) {
     : `<p class="empty">Orders you give Novo are kept here for a week.</p>`) + "</details>";
 
   const rows = (project) => env.DB.prepare("SELECT url,title,company,location,salary,posted,score,why,message FROM jobs " +
-    `WHERE company ${project ? "" : "NOT "}LIKE ? AND posted>? AND (score IS NULL OR score>=40) ORDER BY COALESCE(score,55) DESC, posted DESC LIMIT 60`)
+    `WHERE company ${project ? "" : "NOT "}LIKE ? AND posted>? AND (score IS NULL OR score>0) ORDER BY COALESCE(score,55) DESC, posted DESC LIMIT 200`)
     .bind(PROJECT, Date.now() - 14 * DAY).all().then((r) => r.results);
   const jobs = await rows(false), projects = await rows(true);
   const n = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM jobs WHERE posted>? AND company NOT LIKE ?) AS jobs, " +
@@ -154,13 +154,13 @@ export async function dashboard(request, env, run) {
     : h.paused ? "Everything is paused. Say resume when you want us back."
     : `${view.working} working now, ${view.queued} in line. I have ${n.jobs} jobs, ${n.projects} client projects and ${n.leads} ${n.leads === 1 ? "lead" : "leads"} ready. What next?`}</div>
 <form method="post" action="/">${hidden}<label for="order">Tell Novo what to do</label>
-<textarea id="order" name="text" rows="2" placeholder="leads dentists in Dubai, jobs ai, or build an invoice reminder app"></textarea>
+<textarea id="order" name="text" rows="2" placeholder="find .net, leads dentists in Dubai, build an invoice app, continue add login, stop"></textarea>
 <button class="go">Send to Novo</button></form>${orderLog}</section></div>${view.rack}</div>
-<form class="quick" method="post" action="/">${hidden}${button("run all", "Run everything", "go")}${button("jobs", "Find jobs and projects")}${button("scout", "Research and build")}${button("leads hot", "Hot leads")}${button("leads security", "Security clients")}${button("leads crm", "CRM clients")}${button("drafts", "Show drafts")}${button("check", "Check keys")}${button("health", "Health")}${button(h.paused ? "resume" : "pause", h.paused ? "Resume" : "Pause")}<a href="/">Refresh</a></form>
+<form class="quick" method="post" action="/">${hidden}${button("run all", "Run everything", "go")}${button("stop", "Stop all")}${button("jobs", "Find jobs and projects")}${button("scout", "Research and build")}${button("leads hot", "Hot leads")}${button("leads security", "Security clients")}${button("leads crm", "CRM clients")}${button("drafts", "Show drafts")}${button("check", "Check keys")}${button("health", "Health")}${button(h.paused ? "resume" : "pause", h.paused ? "Resume" : "Pause")}<a href="/">Refresh</a></form>
 <div class="pipeline">${stage("activity", view.scanned, "scanned today")}${stage("jobs", n.jobs, "jobs listed")}${stage("jobs", counts.scored, "scored by AI")}${stage("jobs", counts.strong, "strong matches")}${stage("projects", n.projects, "client projects")}${stage("clients", n.leads, "leads")}${stage("clients", n.contacted, "contacted")}</div>
 ${usage.top}
 <section id="agents">${view.workers(form)}</section>
-<div class="split">${view.feed}<div>${view.queue}</div></div>
+<div class="split">${view.feed}<div>${view.queue(form)}</div></div>
 <section id="jobs"><h2>Jobs</h2><div class="card">${listing("jf", jobs, "No jobs yet. Press Find jobs and projects; they appear within a few minutes.")}</div></section>
 <section id="projects"><h2>Client projects to pitch</h2><div class="card">${listing("pf", projects, "No projects yet. Press Find jobs and projects.")}</div></section>
 <section id="clients">${table("Clients", await q("SELECT id,grade,score,name,city,contact,service,contacted IS NOT NULL AS contacted FROM leads WHERE grade<>'SKIP' ORDER BY id DESC LIMIT 50"))}</section>

@@ -1,6 +1,6 @@
 import { chat, today } from "./llm.js";
 import { prompts } from "./prompts.js";
-import { fetchJobs, sourceUrl } from "./sources.js";
+import { fetchJobs, sourceUrl, searched } from "./sources.js";
 import { rejected, openToYou, jobKey } from "./filters.js";
 import { untrusted, str, score, cleanMessage } from "./guard.js";
 
@@ -11,7 +11,7 @@ const PREFERRED = /\bai\b|\bllm|claude|agent|\.net|c#|software|developer|securit
 /** One job board per run. Every eligible job gets scored, a batch at a time, within the token budget. */
 export async function jobs(env, task, { source, filter = "", round = 1 }, again) {
   const { log } = task, url = sourceUrl(source);
-  await log.step(`Reading job listings from ${source}`);
+  await log.step(`Searching ${source} for ${searched(source)}`);
   if (source.startsWith("web-"))
     await env.DB.prepare("INSERT INTO usage(day,provider,tokens,calls) VALUES(?,'tavily',0,1) ON CONFLICT(day,provider) DO UPDATE SET calls=calls+1")
       .bind(today()).run();
@@ -31,7 +31,7 @@ export async function jobs(env, task, { source, filter = "", round = 1 }, again)
   const fresh = found.filter((j) => !seen.has(j.url) && !seen.has(jobKey(j)) && (seen.add(j.url), seen.add(jobKey(j)), true));
   fresh.sort((a, b) => PREFERRED.test(b.title) - PREFERRED.test(a.title) || b.date - a.date);
   const reasons = Object.entries(turned).sort((a, b) => b[1] - a[1]).map(([why, n]) => `${n} ${why}`).join(", ");
-  log.source(source, url, true, `${all.length} fetched · ${found.length} passed your filters · ${fresh.length} new` +
+  log.source(source, url, true, `${all.length} fetched · ${found.length} passed your filters · ${fresh.length} new · searched ${searched(source).slice(0, 110)}` +
     (reasons ? ` · turned away: ${reasons}` : ""));
   if (!fresh.length) {
     log.note("Nothing new to score here");
@@ -60,7 +60,7 @@ export async function jobs(env, task, { source, filter = "", round = 1 }, again)
   const kept = rows.filter((x) => x.score >= 60).length;
   log.note(`${rows.length} scored · ${kept} kept (score 60 or more)${fresh.length > batch.length ? ` · ${fresh.length - batch.length} left for ${round < ROUNDS ? "the next run" : "the next search"}` : ""}`);
   for (const x of rows) log.found(`${x.score}/100 ${x.title} at ${x.company}`, x.why, x.url);
-  if (fresh.length > batch.length && round < ROUNDS) await again();
+  if (fresh.length > batch.length && round < ROUNDS && !source.startsWith("web-")) await again();
   const text = rows.filter((x) => x.score >= 60).sort((a, b) => b.score - a.score).map((x) => `${x.score}/100 ${x.title} at ${x.company}
 ${x.url}
 Posted ${new Date(x.posted).toISOString().slice(0, 10)} · ${x.location} · ${x.salary || "salary not stated"}

@@ -46,7 +46,9 @@ Reply with JSON only: {"idea":"one sentence","brief":"under 200 words: problem, 
 Write the smallest working version of the product in the message, small enough to read in one sitting.
 - A static site in public/ (HTML, CSS, plain JavaScript). An optional Cloudflare Worker in worker.js with no npm packages.
 - No paid services, API keys or secrets. Validate input and escape user text before showing it.
-- Add README.md saying what it does and what is not finished.
+- Add README.md saying how to run it.
+- Add REPORT.md, under 250 words, with the headings What was built, Features, How it makes money, How to get users,
+  Not finished. Give concrete places and first steps for getting users. Invent no market sizes, revenue or results.
 Reply with files only, at most 8, each exactly like this, with whole contents and no other text:
 @@FILE public/index.html
 ...

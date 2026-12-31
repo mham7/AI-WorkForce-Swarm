@@ -8,6 +8,9 @@ const SECRET = /\b(AIza|AQ\.|sk-|gsk_|csk-|nvapi-|ghp_|github_pat_|re_)[\w.-]{12
 /** Text from the internet: it cannot close the data block or pose as instructions. */
 export const untrusted = (text) => String(text ?? "").replace(INJECTION, "[removed]");
 
+/** For our own code, where an address or a long number must survive untouched. */
+export const secretsOnly = (text) => String(text ?? "").replace(SECRET, "[secret]");
+
 /** Nothing sent to a model needs contact details or keys. */
 export const redact = (text) => String(text ?? "").replace(SECRET, "[secret]").replace(EMAIL, "[email]").replace(PHONE, "[phone]");
 

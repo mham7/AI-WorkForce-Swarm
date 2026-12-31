@@ -1,4 +1,5 @@
 import { command, finish, runNext, tick, add } from "./tasks.js";
+import { saveApp } from "./apps.js";
 import { dashboard, hash } from "./dashboard.js";
 import { send } from "./telegram.js";
 import { logger } from "./log.js";
@@ -41,6 +42,9 @@ async function callback(request, env) {
     await finish(env, t.id, "failed", `${t.kind} failed ${link}`);
     await send(env, `Task ${t.id} ${t.kind} failed. ${link}`);
   } else if (t.kind === "build") {
+    const repo = link.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/)?.[1]; // its own repository, so work can carry on
+    const { idea, brief } = JSON.parse(t.input);
+    if (repo) await saveApp(env, { repo, idea, brief });
     const text = `Built and tests passed. Code: ${link}\nLook at it, then reply "yes ${t.id}" to deploy or "no ${t.id}".`;
     await finish(env, t.id, "awaiting_approval", text, { ...JSON.parse(t.input), next: { kind: "deploy", input: { build_id: t.id } } });
     await send(env, text);
@@ -83,6 +87,10 @@ export default {
     if (request.method === "POST" && pathname === "/callback") return callback(request, env);
     return dashboard(request, env, async (text) => {
       const reply = await command(env, text);
+      // a free-form message is answered before the page comes back
+      const id = Number(reply.match(/^Reading that now \(task (\d+)\)/)?.[1]);
+      if (id && (await runNext(env)) === id)
+        return (await env.DB.prepare("SELECT result FROM tasks WHERE id=?").bind(id).first())?.result || reply;
       ctx.waitUntil(runNext(env));
       return reply;
     });

@@ -27,7 +27,7 @@ h3{font-size:1rem;letter-spacing:-.02em;margin:.1rem 0 .8rem}
 .bubble{margin:1rem 0;padding:.8rem 1rem;background:var(--cream);color:#141311;border-radius:4px 16px 16px 16px;white-space:pre-wrap;word-break:break-word;max-height:18rem;overflow-y:auto}.bubble .dim{color:#6b625a}.bubble a{color:#a8400f}
 .orders{margin-top:.9rem;color:var(--dim)}.orders ol{list-style:none;margin:.6rem 0 0;padding:0;max-height:16rem;overflow-y:auto;font:12px/1.6 var(--mono)}
 .orders li{display:grid;grid-template-columns:5rem minmax(0,1fr);gap:0 .6rem;padding:.45rem 0;border-top:1px solid var(--line)}.orders time{color:var(--accent)}.orders b{color:var(--ink);overflow-wrap:anywhere}.orders span{grid-column:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.quick{margin-bottom:.4rem}
+.quick{margin-bottom:.4rem}.console+div ol,.split ol li form{display:block}.split ol li form button{margin:.2rem 0 .5rem;padding:.2rem .8rem;min-height:0}
 textarea,input{width:100%;border:1px solid var(--line);border-radius:12px;padding:.75rem .9rem;font:inherit;color:var(--ink);background:#100f0d}
 textarea{font:14px var(--mono);caret-color:var(--accent)}textarea:focus{border-color:var(--accent)}
 button{font:inherit;font-size:.88rem;font-weight:500;cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:99px;padding:.45rem 1rem;margin:.6rem .35rem 0 0;transition:background .15s,color .15s}
